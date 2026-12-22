@@ -1,0 +1,10 @@
+data/raw/
+data/build/
+__pycache__/
+*.pyc
+.venv/
+data/state/
+data/logs/
+data/cache/
+.DS_Store
+site/

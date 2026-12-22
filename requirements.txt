@@ -1,0 +1,4 @@
+# 建庫管線（雲端與本機相同版本）
+opencc-python-reimplemented==0.1.7
+pypdf==6.16.2
+pytest==8.4.2

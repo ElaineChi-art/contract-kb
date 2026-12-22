@@ -1,0 +1,215 @@
+{
+ "title": "契約知識庫（本機）",
+ "description_html": "資料只在這台電腦。<br>先看 <b>①～⑦</b> 中文總覽；要找東西用下方「搜尋條款原文」「搜尋規則」「查法條」；<b>state</b> 資料庫是每次自動建庫的紀錄。",
+ "databases": {
+  "kb": {
+   "title": "契約知識庫（正式庫）",
+   "tables": {
+    "01_資料來源": {
+     "title": "① 資料從哪來",
+     "description": "每個來源的發布者、授權、這次抓取的快照與上游版本"
+    },
+    "02_契約類型": {
+     "title": "② 契約類型",
+     "description": "SALI 國際分類＋台灣消費者契約類型＋Common Paper 類型，含中文名來源"
+    },
+    "03_文件": {
+     "title": "③ 所有文件",
+     "description": "範本、應記載事項、CUAD 真實合約、Common Paper；抽不到字或被排除的也列出原因"
+    },
+    "04_規則": {
+     "title": "④ 審閱規則",
+     "description": "官方規則（行政院公告逐項轉換）＋經銷代理草稿規則"
+    },
+    "05_規則依據": {
+     "title": "⑤ 每條規則的逐字依據",
+     "description": "法條、公告原文或統計，引文逐字可核對"
+    },
+    "06_條款出現率": {
+     "title": "⑥ 條款出現率（CUAD）",
+     "description": "某類型 n 份合約中幾份有律師標註某條款；只供參考"
+    },
+    "07_範本與應記載事項對照": {
+     "title": "⑦ 範本 × 應記載事項對照",
+     "description": "同一契約類型的官方範本與應記載／不得記載事項"
+    },
+    "source": {
+     "title": "原始表：資料來源"
+    },
+    "source_snapshot": {
+     "title": "原始表：抓取快照"
+    },
+    "raw_file": {
+     "title": "原始表：原始檔（含 sha256）"
+    },
+    "document": {
+     "title": "原始表：文件"
+    },
+    "document_text": {
+     "title": "原始表：全文（原文＋清理後）"
+    },
+    "clean_hit": {
+     "title": "原始表：清理規則命中次數"
+    },
+    "section": {
+     "title": "原始表：條／項／款段落"
+    },
+    "annotation": {
+     "title": "原始表：CUAD 律師標註"
+    },
+    "gold": {
+     "title": "原始表：分類標準答案"
+    },
+    "law": {
+     "title": "原始表：法規"
+    },
+    "law_article": {
+     "title": "原始表：法條"
+    },
+    "rule": {
+     "title": "原始表：規則"
+    },
+    "rule_scope": {
+     "title": "原始表：規則適用範圍"
+    },
+    "rule_basis": {
+     "title": "原始表：規則依據"
+    },
+    "contract_type": {
+     "title": "原始表：契約類型"
+    },
+    "clause_type": {
+     "title": "原始表：條款類型"
+    },
+    "section_fts": {
+     "hidden": true
+    },
+    "section_fts_data": {
+     "hidden": true
+    },
+    "section_fts_idx": {
+     "hidden": true
+    },
+    "section_fts_docsize": {
+     "hidden": true
+    },
+    "section_fts_config": {
+     "hidden": true
+    },
+    "section_fts_content": {
+     "hidden": true
+    },
+    "rule_fts": {
+     "hidden": true
+    },
+    "rule_fts_data": {
+     "hidden": true
+    },
+    "rule_fts_idx": {
+     "hidden": true
+    },
+    "rule_fts_docsize": {
+     "hidden": true
+    },
+    "rule_fts_config": {
+     "hidden": true
+    },
+    "rule_fts_content": {
+     "hidden": true
+    },
+    "law_fts": {
+     "hidden": true
+    },
+    "law_fts_data": {
+     "hidden": true
+    },
+    "law_fts_idx": {
+     "hidden": true
+    },
+    "law_fts_docsize": {
+     "hidden": true
+    },
+    "law_fts_config": {
+     "hidden": true
+    },
+    "law_fts_content": {
+     "hidden": true
+    },
+    "sqlite_stat1": {
+     "hidden": true
+    },
+    "section_key": {
+     "hidden": true
+    },
+    "contract_type_status": {
+     "hidden": true
+    },
+    "kb_meta": {
+     "hidden": true
+    }
+   },
+   "queries": {
+    "搜尋條款原文": {
+     "sql": "SELECT d.title AS 文件, s.number_raw AS 條號, s.title AS 標題, snippet(section_fts, 0, '【', '】', '…', 40) AS 命中片段, t.label_zh AS 契約類型, s.document_id AS 文件代碼 FROM section_fts JOIN section s ON s.id = section_fts.rowid JOIN document d ON d.id = s.document_id LEFT JOIN contract_type t ON t.id = d.contract_type_id WHERE section_fts MATCH :關鍵字 ORDER BY rank LIMIT 200",
+     "description": "範本、應記載事項、Common Paper 的條文全文搜尋。中文請輸入三個字以上，例如：審閱期間、違約金、termination",
+     "hide_sql": true
+    },
+    "搜尋規則": {
+     "sql": "SELECT r.id AS 規則編號, r.title_zh AS 規則, r.origin AS 來源, r.status AS 狀態, r.pos_unacceptable AS 不可接受 FROM rule_fts JOIN rule r ON r.id = rule_fts.id WHERE rule_fts MATCH :關鍵字 ORDER BY rank LIMIT 200",
+     "description": "輸入三個字以上，例如：片面變更、拋棄、定金",
+     "hide_sql": true
+    },
+    "某類型套用哪些規則": {
+     "sql": "SELECT r.id AS 規則編號, t.label_zh AS 契約類型, r.title_zh AS 規則, r.status AS 狀態, s.jurisdiction AS 準據法, s.party_role AS 立場, r.pos_unacceptable AS 不可接受 FROM rule_scope s JOIN rule r ON r.id = s.rule_id JOIN contract_type t ON t.id = s.contract_type_id WHERE t.label_zh LIKE '%' || :類型關鍵字 || '%' ORDER BY t.label_zh, r.id LIMIT 500",
+     "description": "例如：郵輪、預售屋、經銷",
+     "hide_sql": true
+    },
+    "某條規則的逐字依據": {
+     "sql": "SELECT b.role AS 依據性質, coalesce(b.law_article_id, d.title, b.stat_contract_type_id || ' / ' || b.stat_clause_type_id) AS 出處, b.quote AS 逐字引文, b.quote_sha256 AS 引文指紋 FROM rule_basis b LEFT JOIN section s ON s.id = b.section_id LEFT JOIN document d ON d.id = s.document_id WHERE b.rule_id = :規則編號",
+     "description": "輸入規則編號，例如 DA-001-S 或 EY- 開頭的官方規則",
+     "hide_sql": true
+    },
+    "查法條": {
+     "sql": "SELECT a.id AS 條文代碼, l.name AS 法規, a.article_no AS 條, CASE l.abandoned WHEN 1 THEN '已廢止' ELSE '' END AS 狀態, snippet(law_fts, 1, '【', '】', '…', 40) AS 命中片段 FROM law_fts JOIN law_article a ON a.rowid = law_fts.rowid JOIN law l ON l.id = a.law_id WHERE law_fts MATCH :關鍵字 AND a.is_deleted = 0 ORDER BY l.abandoned, rank LIMIT 200",
+     "description": "全國法規資料庫全文（法律＋命令），例如：定型化契約、審閱期間",
+     "hide_sql": true
+    },
+    "看某一條法條": {
+     "sql": "SELECT l.name AS 法規, a.article_no AS 條, a.text AS 條文, l.modified_on AS 最後修正, CASE l.abandoned WHEN 1 THEN '已廢止' ELSE '現行' END AS 狀態 FROM law_article a JOIN law l ON l.id = a.law_id WHERE l.name = :法規名稱 AND a.article_no = :條號",
+     "description": "例如 法規名稱＝消費者保護法、條號＝17（之幾寫成 11-1）",
+     "hide_sql": true
+    },
+    "律師標註了哪些條款（CUAD）": {
+     "sql": "SELECT d.title AS 合約, c.label_en AS 條款類型, a.text AS 律師標註原文 FROM annotation a JOIN document d ON d.id = a.document_id JOIN clause_type c ON c.id = a.clause_type_id WHERE c.label_en LIKE '%' || :條款類型 || '%' LIMIT 200",
+     "description": "例如：Non-Compete、Governing Law、Termination For Convenience",
+     "hide_sql": true
+    },
+    "版本資訊": {
+     "sql": "SELECT key AS 項目, value AS 值 FROM kb_meta",
+     "description": "這一版的版本號、建庫時間、git 版本、內容指紋、使用的原始快照",
+     "hide_sql": true
+    }
+   }
+  },
+  "state": {
+   "title": "建庫與變動紀錄（只增不改）",
+   "queries": {
+    "建庫紀錄": {
+     "sql": "SELECT id AS 次, started_at AS 開始, finished_at AS 結束, status AS 結果, kb_version AS 版本, substr(coalesce(error,''),1,200) AS 備註 FROM build_run ORDER BY id DESC",
+     "description": "每次自動建庫的結果：發布、未過關卡（不發布）、失敗",
+     "hide_sql": true
+    },
+    "依據原文變動": {
+     "sql": "SELECT e.build_run_id AS 建庫次, e.kind AS 變動, e.ref_kind AS 種類, e.ref_id AS 依據, e.affected_rules AS 受影響規則 FROM change_event e ORDER BY e.rowid DESC",
+     "description": "法條或公告原文改了 → 哪些規則要重新確認",
+     "hide_sql": true
+    },
+    "規則改版歷史": {
+     "sql": "SELECT rule_id AS 規則, kb_version AS 版本, content_json AS 內容 FROM rule_history WHERE rule_id LIKE :規則編號 || '%' ORDER BY rowid",
+     "description": "輸入規則編號開頭，例如 DA-",
+     "hide_sql": true
+    }
+   }
+  }
+ }
+}

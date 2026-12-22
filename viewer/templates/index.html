@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}契約知識庫（本機）{% endblock %}
+{% block extra_head %}<style>
+.wrap{max-width:1100px} h1{margin-bottom:.2em} .sub{color:#555;margin-top:0}
+h2{margin-top:1.6em;border-left:6px solid #276890;padding-left:.5em}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.card{display:block;border:1px solid #ccd;border-radius:8px;padding:12px 14px;text-decoration:none;color:#222;background:#fff}
+.card:hover{border-color:#276890;box-shadow:0 1px 4px rgba(0,0,0,.12)} .card b{display:block;font-size:1.1em;color:#276890;margin-bottom:4px}
+.card span{font-size:.92em;color:#555;display:block} a.card:link,a.card:visited{text-decoration:none}
+form.s{display:flex;gap:8px;align-items:center;margin:8px 0} form.s label{width:11em;font-weight:600}
+form.s input{flex:1;max-width:420px;padding:6px 8px;font-size:1em} form.s button{padding:6px 16px}
+#ver{background:#fff;border:1px solid #ccd;border-radius:8px;padding:10px 14px} .muted{color:#777;font-size:.9em}
+</style>{% endblock %}
+{% block content %}<div class="wrap">
+<h1>契約知識庫</h1><p class="sub">資料只在這台電腦（127.0.0.1），不上傳任何地方。</p>
+<h2>一眼看完</h2><div class="grid">
+<a class="card" href="/kb/01_~E8~B3~87~E6~96~99~E4~BE~86~E6~BA~90"><b>① 資料從哪來</b><span>5 個官方／公開來源＋本庫整理；每次抓取的時間、上游版本、授權</span></a>
+<a class="card" href="/kb/02_~E5~A5~91~E7~B4~84~E9~A1~9E~E5~9E~8B"><b>② 契約類型</b><span>SALI 國際分類 222 種＋台灣消費者契約＋Common Paper 類型，中文名附來源</span></a>
+<a class="card" href="/kb/03_~E6~96~87~E4~BB~B6"><b>③ 所有文件</b><span>範本、應記載事項、510 份真實合約、Common Paper；排除或版面有問題的都寫原因</span></a>
+<a class="card" href="/kb/04_~E8~A6~8F~E5~89~87"><b>④ 審閱規則</b><span>官方規則（行政院公告逐項轉換）＋經銷代理草稿規則</span></a>
+<a class="card" href="/kb/05_~E8~A6~8F~E5~89~87~E4~BE~9D~E6~93~9A"><b>⑤ 規則的逐字依據</b><span>每條規則引用的法條或公告原文，逐字可核對</span></a>
+<a class="card" href="/kb/06_~E6~A2~9D~E6~AC~BE~E5~87~BA~E7~8F~BE~E7~8E~87"><b>⑥ 條款出現率</b><span>CUAD：某類型 n 份合約中有幾份出現某條款（只供參考）</span></a>
+<a class="card" href="/kb/07_~E7~AF~84~E6~9C~AC~E8~88~87~E6~87~89~E8~A8~98~E8~BC~89~E4~BA~8B~E9~A0~85~E5~B0~8D~E7~85~A7"><b>⑦ 範本 × 應記載事項</b><span>同一契約類型的官方範本與應記載／不得記載事項，一列對照</span></a>
+</div>
+<h2>找東西</h2>
+<form class="s" action="/kb/~E6~90~9C~E5~B0~8B~E6~A2~9D~E6~AC~BE~E5~8E~9F~E6~96~87" method="get"><label>條文全文（中文三字以上）</label>
+<input name="關鍵字" placeholder="例：審閱期間" required><button>查</button></form>
+<form class="s" action="/kb/~E6~90~9C~E5~B0~8B~E8~A6~8F~E5~89~87" method="get"><label>規則（中文三字以上）</label>
+<input name="關鍵字" placeholder="例：片面變更" required><button>查</button></form>
+<form class="s" action="/kb/~E6~9F~90~E9~A1~9E~E5~9E~8B~E5~A5~97~E7~94~A8~E5~93~AA~E4~BA~9B~E8~A6~8F~E5~89~87" method="get"><label>契約類型</label>
+<input name="類型關鍵字" placeholder="例：郵輪" required><button>查</button></form>
+<form class="s" action="/kb/~E6~9F~A5~E6~B3~95~E6~A2~9D" method="get"><label>全國法規全文</label>
+<input name="關鍵字" placeholder="例：定型化契約" required><button>查</button></form>
+<form class="s" action="/kb/~E6~9F~90~E6~A2~9D~E8~A6~8F~E5~89~87~E7~9A~84~E9~80~90~E5~AD~97~E4~BE~9D~E6~93~9A" method="get"><label>規則編號</label>
+<input name="規則編號" placeholder="例：DA-001" required><button>查</button></form>
+<h2>系統狀態</h2><div id="ver">讀取中…</div>
+<p><a href="/state/~E5~BB~BA~E5~BA~AB~E7~B4~80~E9~8C~84">每次自動建庫的結果</a>　·　<a href="/state/~E4~BE~9D~E6~93~9A~E5~8E~9F~E6~96~87~E8~AE~8A~E5~8B~95">依據原文變動（哪些規則要重看）</a>　·　<a href="/kb/~E7~89~88~E6~9C~AC~E8~B3~87~E8~A8~8A">版本詳細</a></p>
+<p class="muted">工程用：<a href="/kb">正式庫全部資料表</a>　·　<a href="/state">狀態庫資料表</a></p>
+<script>
+fetch('/kb/~E7~89~88~E6~9C~AC~E8~B3~87~E8~A8~8A.json?_shape=objects').then(r=>r.json()).then(j=>{
+ const m=Object.fromEntries(j.rows.map(r=>[r['項目'],r['值']]));
+ fetch('/state/~E5~BB~BA~E5~BA~AB~E7~B4~80~E9~8C~84.json?_shape=objects&_size=1').then(r=>r.json()).then(s=>{
+  const b=s.rows[0]||{};
+  document.getElementById('ver').innerHTML='目前版本 <b>'+m.kb_version+'</b>，建於 '+(m.built_at||'')+
+   '<br>最近一次自動建庫：'+(b['開始']||'')+'，結果 <b>'+(b['結果']||'')+'</b>'+(b['備註']?'（'+b['備註']+'）':'');
+ });
+}).catch(()=>{document.getElementById('ver').textContent='讀不到版本資訊';});
+</script>
+</div>{% endblock %}

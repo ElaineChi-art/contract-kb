@@ -1,0 +1,132 @@
+# 每週自動更新（REQ-19）：還原上一版 → 抓官方資料 → 建庫＋品質關卡 → 驗收測試 → 發布 Release → 部署網頁。
+# 任何一步失敗：舊版照常可用（網頁與 Release 都不動），並開 Issue 通知。
+name: 每週更新契約知識庫
+
+on:
+  schedule:
+    - cron: '30 19 * * 6'        # 台灣時間每週日 03:30
+  workflow_dispatch:
+    inputs:
+      rollback_to:
+        description: '退回哪一版（例如 kb-2026.12.23-72bdfc5c）；留空＝正常更新'
+        required: false
+        default: ''
+
+permissions:
+  contents: write      # 建 Release
+  issues: write        # 失敗時開 Issue 通知
+  pages: write
+  id-token: write
+
+concurrency:
+  group: kb-weekly
+  cancel-in-progress: false
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GITHUB_TOKEN: ${{ github.token }}     # 抓 SALI／Common Paper 用（登入後額度每小時 1,000 次）
+  PYTHONUNBUFFERED: '1'
+  TZ: Asia/Taipei
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      deploy: ${{ steps.done.outputs.deploy }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -r requirements.txt
+
+      - name: 退版
+        if: inputs.rollback_to != ''
+        run: tools/cloud.sh rollback "${{ inputs.rollback_to }}"
+
+      - name: 還原現行版
+        run: tools/cloud.sh restore
+
+      - name: 抓官方資料
+        id: fetch
+        if: inputs.rollback_to == ''
+        run: |
+          set +e
+          python -m pipeline.fetch_all; rc=$?
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+          [ $rc -le 1 ]          # 1＝部分來源失敗（沿用上一份快照繼續），其他碼才算整步失敗
+
+      - name: 建庫＋品質關卡
+        id: build
+        if: inputs.rollback_to == ''
+        run: |
+          set +e
+          python -m pipeline.build; rc=$?
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+          exit 0                 # 結果交給後面的步驟判斷（2＝關卡未過，不發布）
+
+      - name: 驗收測試（三組同時跑）
+        id: test
+        run: |
+          python -m pytest -q tests/test_v2.py > t1.log 2>&1 & p1=$!
+          python -m pytest -q tests/test_clean.py > t2.log 2>&1 & p2=$!
+          python -m unittest tests.test_raw > t3.log 2>&1 & p3=$!
+          fail=0; for p in $p1 $p2 $p3; do wait $p || fail=1; done
+          cat t1.log t2.log t3.log
+          exit $fail
+
+      - name: 發布
+        id: publish
+        if: success() && inputs.rollback_to == '' && steps.build.outputs.rc == '0'
+        run: |
+          tools/cloud.sh publish
+          tools/cloud.sh prune
+
+      - name: 保存建庫紀錄（關卡未過或失敗時，狀態庫仍要留下這次的紀錄）
+        if: always() && inputs.rollback_to == '' && steps.build.outputs.rc != '0' && steps.build.outputs.rc != ''
+        run: |
+          gzip -c data/state/state.sqlite > state.sqlite.gz
+          tag=$(gh release list --limit 50 --json tagName,isLatest -q 'map(select(.isLatest))|.[0].tagName // ""')
+          [ -z "$tag" ] || gh release upload "$tag" state.sqlite.gz --clobber
+
+      - name: 產生網頁
+        if: success()
+        run: python tools/web_export.py --out site
+      - uses: actions/upload-pages-artifact@v3
+        if: success()
+        with:
+          path: site
+      - id: done
+        if: success()
+        run: echo "deploy=1" >> "$GITHUB_OUTPUT"
+
+      - name: 摘要
+        if: always()
+        run: |
+          {
+            echo "## 契約知識庫每週更新"
+            echo "- 抓取：${{ steps.fetch.outputs.rc == '0' && '全部成功' || (steps.fetch.outputs.rc == '1' && '⚠️ 部分來源未更新（沿用上一份快照）' || '略過或失敗') }}"
+            echo "- 建庫：rc=${{ steps.build.outputs.rc }}（0＝通過，2＝品質關卡未過、不發布）"
+            echo "- 新版本：${{ steps.publish.outputs.new_version || '（沒有新版本）' }}"
+            echo "- 驗收測試：${{ steps.test.outcome }}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 通知（開 Issue）
+        if: always() && (failure() || steps.fetch.outputs.rc == '1' || (steps.build.outputs.rc != '0' && steps.build.outputs.rc != ''))
+        run: |
+          title="⚠️ 契約知識庫每週更新需要注意（$(date +%F)）"
+          body="抓取 rc=${{ steps.fetch.outputs.rc }}；建庫 rc=${{ steps.build.outputs.rc }}；測試 ${{ steps.test.outcome }}。舊版照常可用。紀錄：${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          gh issue create --title "$title" --body "$body" || true
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.deploy == '1'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.d.outputs.page_url }}
+    steps:
+      - id: d
+        uses: actions/deploy-pages@v4
