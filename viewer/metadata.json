@@ -263,7 +263,7 @@
      "hide_sql": true
     },
     "查法條": {
-     "sql": "SELECT a.id AS 條文代碼, l.name AS 法規, a.article_no AS 條, CASE l.abandoned WHEN 1 THEN '已廢止' ELSE '' END AS 狀態, snippet(law_fts, 1, '【', '】', '…', 40) AS 命中片段 FROM law_fts JOIN law_article a ON a.rowid = law_fts.rowid JOIN law l ON l.id = a.law_id WHERE law_fts MATCH :關鍵字 AND a.is_deleted = 0 ORDER BY l.abandoned, rank LIMIT 200",
+     "sql": "SELECT a.id AS 條文代碼, l.name AS 法規, a.article_no AS 條, CASE l.abandoned WHEN 1 THEN '已廢止' ELSE '現行' END AS 狀態, snippet(law_fts, 1, '【', '】', '…', 40) AS 命中片段 FROM law_fts JOIN law_article a ON a.rowid = law_fts.rowid JOIN law l ON l.id = a.law_id WHERE law_fts MATCH :關鍵字 AND a.is_deleted = 0 ORDER BY l.abandoned, rank LIMIT 200",
      "description": "全國法規資料庫全文（法律＋命令），例如：定型化契約、審閱期間",
      "hide_sql": true
     },
