@@ -30,8 +30,11 @@ def connect(path):
 
 def steps():
     from pipeline.load import sali, cuad, moj, ey, commonpaper, curation, stats, official, playbook, views
+    from pipeline.load import contractnli, acord, maud, ruling, ledgar
     return [('來源登記', common.run_registry), ('SALI 分類', sali.run), ('CUAD 真實合約', cuad.run), ('全國法規', moj.run),
-            ('行政院範本與公告', ey.run), ('Common Paper', commonpaper.run), ('人工整理', curation.run),
+            ('行政院範本與公告', ey.run), ('Common Paper', commonpaper.run), ('ContractNLI 保密契約', contractnli.run),
+            ('ACORD 條款檢索', acord.run), ('MAUD 併購問答', maud.run), ('金管會行政函釋', ruling.run),
+            ('LEDGAR（僅供訓練評測）', ledgar.run), ('人工整理', curation.run),
             ('條款出現率', stats.run), ('官方規則', official.run), ('經銷代理規則（草稿）', playbook.run), ('檢視與搜尋', views.run)]
 
 
@@ -87,7 +90,7 @@ def main(argv=None):
         prev_version = state.last_published(st)
         changes, fp = state.diff_against_previous(st, kb, prev_version)
         # 受影響的「人工規則」→ needs_recheck（官方規則由新公告重新產生，只列入變動報告）
-        recheck = sorted({r for c in changes if c[0] == 'changed' for r in c[5]
+        recheck = sorted({r for c in changes if c[0] == 'changed' or (c[0] == 'added' and c[1] == 'basis_status') for r in c[5]
                           if kb.execute("SELECT origin FROM rule WHERE id=?", (r,)).fetchone()[0] == 'playbook'})
         for r in recheck:
             kb.execute("UPDATE rule SET status='needs_recheck', review_note=coalesce(review_note||'；','')||'依據原文已變更，需重新確認' WHERE id=?", (r,))

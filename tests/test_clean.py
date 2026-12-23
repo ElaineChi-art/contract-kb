@@ -514,5 +514,48 @@ class TestExtract(unittest.TestCase):
         self.assertEqual(pick_main([('d', empty)], 'x')[0], None)
 
 
+
+class TestRuling(unittest.TestCase):
+    """行政函釋清理（pipeline/clean/ruling.py）。片段取自銀行局行政函釋資料集（台財融 781246077 等）與金管會 RSS。"""
+
+    BANK = ('\n主    旨：各金融機構辦理銀行法第八條規定之定期存款業務，其期限至少應在一個\n          月以上；同時定期存款中途解約未存滿一個月者，依照「定期存款中途解\n'
+            '          約及逾期處理辦法」之規定，不予計息，故仍不得比照活期存款利率計息\n          ，請  查照。\n說    明：依據美商花旗銀行台北分行七十八年七月十四日函辦理。\n\n')
+
+    def test_hard_wrap_joined_and_indent_removed(self):
+        from pipeline.clean.ruling import clean
+        t, hits = clean(self.BANK)
+        self.assertIn('其期限至少應在一個月以上', t)
+        self.assertIn('不予計息，故仍不得比照活期存款利率計息，請  查照。', t)
+        self.assertIn('\n說    明：依據', t)                    # 「說明」是新段落，不接回
+        self.assertGreater(hits['R-RUL-WRAP'], 0)
+        self.assertGreater(hits['R-RUL-INDENT'], 0)
+
+    def test_enumerated_items_not_joined(self):
+        from pipeline.clean.ruling import clean
+        t, _ = clean('說    明：一  依據銀行法\n          二  銀行對於顧客之存款\n           (一) 逾期放款')
+        self.assertEqual(t.count('\n'), 2)
+
+    def test_prefix_and_html(self):
+        from pipeline.clean.ruling import clean
+        t, hits = clean('全文內容：信用合作社之職工退休基金')
+        self.assertEqual(t, '信用合作社之職工退休基金')
+        self.assertEqual(hits['R-RUL-PREFIX'], 1)
+        t, hits = clean('<p>金融監督管理委員會　令</p>\n<p>發文日期：中華民國115年12月21日<br>發文字號：金管證投字第1150385861號<br>&amp;</p>', is_html=True)
+        self.assertNotIn('<', t)
+        self.assertIn('發文字號：金管證投字第1150385861號', t)
+        self.assertTrue(t.endswith('&'))
+
+    def test_doc_digits_cross_source(self):
+        from pipeline.clean.ruling import doc_digits
+        self.assertEqual(doc_digits('金管銀票 10340004690'), doc_digits('金管銀票字第10340004690號'))
+        self.assertEqual(doc_digits('（71）台財融 19764'), '19764')
+        self.assertIsNone(doc_digits('無文號'))
+
+    def test_repeal_title(self):
+        from pipeline.clean.ruling import repealed_doc_nos
+        t = '廢止行政院金融監督管理委員會中華民國96年5月28日金管證二字第09600253141號令。(金管證券字第1150384685號)'
+        self.assertEqual(repealed_doc_nos(t, '1150384685'), [('金管證二字第09600253141號', '09600253141')])
+        self.assertEqual(repealed_doc_nos('有關修正「公開發行公司出席股東會使用委託書規則」部分條文之令。(金管證交字第1150385135號)', '1150385135'), [])
+
 if __name__ == '__main__':
     unittest.main(verbosity=1)

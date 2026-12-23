@@ -293,5 +293,155 @@ class T(unittest.TestCase):
             ey.dataset_url, ey.FILE_RE = old_url, old_re
 
 
+    # ---------- 2026-12-23 新來源：授權、版本、內容不合格都要整批失敗 ----------
+    def _run(self, sid):
+        from pipeline import fetch_all
+        return fetch_all.run_fetch(sid, web(), True, root=self.tmp, log=lambda m: None)
+
+    @staticmethod
+    def _zip(files, pad=1_100_000):
+        import io, zipfile
+        b = io.BytesIO()
+        with zipfile.ZipFile(b, 'w') as z:
+            for n, data in files.items():
+                z.writestr(n, data)
+            z.writestr('pad.bin', os.urandom(pad), compress_type=zipfile.ZIP_STORED)   # 達到最小大小
+        return b.getvalue()
+
+    def _hf(self, repo, files, license='cc-by-4.0', rev='a' * 40, lfs=None):
+        """假 HF：API＋resolve。files: {repo 內路徑: bytes}。"""
+        import urllib.parse
+        from pipeline.fetch import _hf
+        _hf.HF = self.s.base
+        api = {'sha': rev, 'lastModified': '2025-01-01T00:00:00.000Z', 'cardData': {'license': license}, 'gated': False,
+               'siblings': [{'rfilename': k} for k in files]}
+        self.s.route(f'/api/datasets/{repo}', ok(json.dumps(api).encode() + b' ' * 300, 'application/json'))
+        for path, data in files.items():
+            h = {'X-Repo-Commit': rev}
+            if lfs:
+                h['X-Linked-Etag'] = '"%s"' % lfs
+            self.s.route(f'/datasets/{repo}/resolve/{rev}/{urllib.parse.quote(path)}', (200, h, data))
+
+    def tearDown_hf(self):
+        from pipeline.fetch import _hf
+        _hf.HF = 'https://huggingface.co'
+
+    def test_new_hf_source_ok_then_license_change_fails(self):
+        from pipeline.fetch import acord
+        inner = acord.INNER
+        z = self._zip({inner + n: '{"_id": "q", "text": "t"}\n' for n in acord.NEED})
+        try:
+            self._hf(acord.REPO, {acord.PATH: z, 'README.md': b'ACORD is licensed under CC BY 4.0 ' * 20})
+            r = self._run('acord')
+            self.assertTrue(r['ok'])
+            m = raw.manifest('acord', root=self.tmp)
+            self.assertEqual(m['upstream_version']['id'], 'a' * 40)
+            self.assertEqual(m['license'], 'CC-BY-4.0')
+            first = r['snapshot']
+            time.sleep(1.1)
+            self._hf(acord.REPO, {acord.PATH: z, 'README.md': b'x' * 300}, license='cc-by-nc-4.0')
+            with self.assertRaises(raw.SnapshotFailed) as cm:
+                self._run('acord')
+            self.assertIn('授權', str(cm.exception.failures))
+            self.assertEqual(raw.latest_id('acord', self.tmp), first)
+        finally:
+            self.tearDown_hf()
+
+    def test_new_hf_source_lfs_sha_mismatch_fails(self):
+        from pipeline.fetch import maud
+        csvb = (','.join(maud.COLUMNS) + '\n').encode() + b'main,contract_1,"t",a,0,q,<NONE>,x,1,c\n' * 40000
+        files = {p: (b'%PDF' + b'x' * 20000 if n.endswith('.pdf') else csvb) for n, p in maud.FILES.items()}
+        try:
+            self._hf(maud.REPO, files, lfs='b' * 64)
+            with self.assertRaises(raw.SnapshotFailed) as cm:
+                self._run('maud')
+            self.assertIn('LFS', str(cm.exception.failures))
+            self.assertIsNone(raw.latest_id('maud', self.tmp))
+        finally:
+            self.tearDown_hf()
+
+    def test_ledgar_records_unconfirmed_license_and_rejects_non_parquet(self):
+        from pipeline.fetch import ledgar
+        readme = b'---\nlicense:\n- cc-by-4.0\n---\n' + b'x' * 1000 + b'\n### Licensing Information\n\n[More Information Needed](x)\n'
+        try:
+            self._hf(ledgar.REPO, {**{p: b'PAR1' + b'0' * 200_000 for p in ledgar.FILES.values()}, 'README.md': readme}, license=['cc-by-4.0'])
+            self._run('ledgar')
+            m = raw.manifest('ledgar', root=self.tmp)
+            self.assertEqual(m['license_status'], 'unconfirmed')
+            self.assertEqual(m['card_licensing_information'], 'More Information Needed')
+            self.assertIn('待確認', m['license'])
+            time.sleep(1.1)
+            self._hf(ledgar.REPO, {**{p: b'NOPE' + b'0' * 200_000 for p in ledgar.FILES.values()}, 'README.md': readme})
+            with self.assertRaises(raw.SnapshotFailed) as cm:
+                self._run('ledgar')
+            self.assertIn('parquet', str(cm.exception.failures))
+        finally:
+            self.tearDown_hf()
+
+    def test_contractnli_license_must_be_cc_by(self):
+        from pipeline.fetch import contractnli
+        doc = {'documents': [{'id': 1}], 'labels': {'nda-1': {}}}
+        good = {f'contract-nli/{s}.json': json.dumps(doc) for s in contractnli.SPLITS} | {'contract-nli/TERMS': 'terms'}
+        old = contractnli.ZIP_URL
+        try:
+            contractnli.ZIP_URL = self.s.route('/cnli.zip', ok(self._zip(good | {'contract-nli/LICENSE': 'Attribution 4.0 International'}), 'application/zip'))
+            self.assertTrue(self._run('contractnli')['ok'])
+            self.assertEqual(raw.manifest('contractnli', root=self.tmp)['counts']['documents'], 3)
+            time.sleep(1.1)
+            self.s.route('/cnli.zip', ok(self._zip(good | {'contract-nli/LICENSE': 'MIT License'}), 'application/zip'))
+            with self.assertRaises(raw.SnapshotFailed) as cm:
+                self._run('contractnli')
+            self.assertIn('Attribution 4.0', str(cm.exception.failures))
+        finally:
+            contractnli.ZIP_URL = old
+
+    def test_fscbank_fields_and_license(self):
+        from pipeline.fetch import _datagov, fscbank
+        old = (_datagov.API, fscbank.XML_URL)
+        item = ''.join(f'<{t}>{v}</{t}>' for t, v in zip(fscbank.FIELDS, ('金管會', '20200101', '金管銀法 1090000001', '廢', '全文', '', '20261216')))
+        xml = lambda it: ('<?xml version="1.0" encoding="UTF-8"?><LAWS UpdateDate="20261216">' + f'<行政函釋>{it}</行政函釋>' * 400 + '</LAWS>').encode() + b' ' * 100_000
+        try:
+            _datagov.API = self.s.base + '/dg/{id}'
+            fscbank.XML_URL = self.s.route('/bank.xml', ok(xml(item), 'text/xml'))
+            meta = lambda lic: ok(json.dumps({'result': {'license': lic, 'title': 't', 'distribution': [{'resourceDownloadUrl': fscbank.XML_URL}]}}).encode() + b' ' * 300, 'application/json')
+            self.s.route('/dg/135272', meta('1'))
+            self.assertTrue(self._run('fscbank')['ok'])
+            f = {x['name']: x for x in raw.manifest('fscbank', root=self.tmp)['files']}
+            self.assertEqual((f['banking.xml']['records'], f['banking.xml']['repealed_marked'], f['banking.xml']['UpdateDate']), (400, 400, '20261216'))
+            time.sleep(1.1)
+            self.s.route('/bank.xml', ok(xml(item.replace('<廢止註記>廢</廢止註記>', '')), 'text/xml'))   # 少了廢止註記欄
+            with self.assertRaises(raw.SnapshotFailed) as cm:
+                self._run('fscbank')
+            self.assertIn('欄位變了', str(cm.exception.failures))
+            time.sleep(1.1)
+            self.s.route('/bank.xml', ok(xml(item), 'text/xml'))
+            self.s.route('/dg/135272', meta('2'))                                                         # 授權條款變了
+            with self.assertRaises(raw.SnapshotFailed) as cm:
+                self._run('fscbank')
+            self.assertIn('授權', str(cm.exception.failures))
+        finally:
+            _datagov.API, fscbank.XML_URL = old
+
+    def test_fsc_rss_items_need_dataserno(self):
+        from pipeline.fetch import _datagov, fsc
+        old = (_datagov.API, fsc.FEED)
+        it = '<item><title>令</title><link>https://x/?dataserno=202612210001</link><pubDate>Mon, 21 Dec 2026 00:00:00 GMT</pubDate><description>d</description></item>'
+        rss = lambda items: f'<?xml version="1.0" encoding="UTF-8"?><rss><channel><title>t</title>{items}</channel></rss>'.encode() + b' ' * 1000
+        try:
+            _datagov.API = self.s.base + '/dg/{id}'
+            fsc.FEED = self.s.route('/rss', ok(rss(it * 3), 'text/xml'))
+            self.s.route('/dg/10294', ok(json.dumps({'result': {'license': '1', 'distribution': [{'resourceDownloadUrl': fsc.FEED}]}}).encode() + b' ' * 300, 'application/json'))
+            self.assertTrue(self._run('fsc')['ok'])
+            time.sleep(1.1)
+            self.s.route('/rss', ok(rss(it.replace('dataserno=', 'x=')), 'text/xml'))
+            with self.assertRaises(raw.SnapshotFailed):
+                self._run('fsc')
+        finally:
+            _datagov.API, fsc.FEED = old
+
+    def test_offline_import_skips_sources_without_legacy(self):
+        from pipeline import fetch_all
+        self.assertIn('skipped', fetch_all.run_legacy('acord', root=self.tmp))
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

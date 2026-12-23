@@ -41,7 +41,7 @@ def build_db(kb: Path, state: Path, dst: Path):
     out.execute('DETACH DATABASE st')
     out.execute('PRAGMA journal_mode=DELETE')
     # 不可 VACUUM：law_article 沒有整數主鍵，VACUUM 會重編隱藏的 rowid，外部內容全文索引（law_fts）就對錯條文
-    for t in ('section_fts', 'rule_fts', 'law_fts'):
+    for t in ('section_fts', 'rule_fts', 'law_fts', 'ruling_fts'):
         out.execute(f"INSERT INTO {t}({t}, rank) VALUES('integrity-check', 1)")   # rank=1：連同內容表一起比對，不一致直接報錯
     page = out.execute('PRAGMA page_size').fetchone()[0]
     meta = dict(out.execute('SELECT key, value FROM kb_meta'))

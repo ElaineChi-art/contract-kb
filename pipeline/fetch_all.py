@@ -52,6 +52,8 @@ def run_fetch(sid: str, web: Web, full: bool, root=None, log=print) -> dict:
 
 def run_legacy(sid: str, root=None, log=print) -> dict:
     m = _mod(sid)
+    if not hasattr(m, 'legacy'):
+        return {'source': sid, 'ok': True, 'skipped': '此來源沒有舊手動下載檔'}
     old = raw.source_dir(sid, root)
     for s in raw.list_snapshots(sid, root):
         if raw.manifest(sid, s, root).get('provenance') == 'legacy-manual-download':

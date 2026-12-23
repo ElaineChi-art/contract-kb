@@ -146,6 +146,99 @@
     },
     "kb_meta": {
      "hidden": true
+    },
+    "08_依據效力": {
+     "title": "⑧ 依據效力（現行／已廢止／已刪除）",
+     "description": "每條規則的依據是否仍有效：法規廢止、條文刪除、函釋廢止都會標出（類似 KeyCite）"
+    },
+    "09_行政函釋": {
+     "title": "⑨ 金管會行政函釋",
+     "description": "銀行局行政函釋全文（含上游廢止註記）＋金管會最新法令函釋（每週累積）"
+    },
+    "10_ContractNLI判定": {
+     "title": "⑩ ContractNLI：保密契約 × 17 個假設",
+     "description": "每份 NDA 對每個假設的判定（蘊含／矛盾／未提及）與證據原文"
+    },
+    "11_ACORD條款評分": {
+     "title": "⑪ ACORD：律師查詢 × 條款評分",
+     "description": "律師撰寫的查詢與條款，1–5 星相關度"
+    },
+    "12_MAUD併購問答": {
+     "title": "⑫ MAUD：併購協議交易要點問答",
+     "description": "92 個交易要點問題的答案與原文"
+    },
+    "13_LEDGAR條款分類": {
+     "title": "⑬ LEDGAR 條款分類（僅供訓練評測）",
+     "description": "授權待確認；只供訓練與評測，不當審閱依據"
+    },
+    "ruling": {
+     "title": "原始表：行政函釋"
+    },
+    "ruling_repeal": {
+     "title": "原始表：函釋廢止公告"
+    },
+    "nli_hypothesis": {
+     "title": "原始表：ContractNLI 假設"
+    },
+    "nli_document": {
+     "title": "原始表：ContractNLI 文件"
+    },
+    "nli_span": {
+     "title": "原始表：ContractNLI 段落位置"
+    },
+    "nli_label": {
+     "title": "原始表：ContractNLI 判定"
+    },
+    "nli_evidence": {
+     "title": "原始表：ContractNLI 證據"
+    },
+    "acord_query": {
+     "title": "原始表：ACORD 查詢"
+    },
+    "acord_clause": {
+     "title": "原始表：ACORD 條款"
+    },
+    "acord_pair": {
+     "title": "原始表：ACORD 配對評分"
+    },
+    "maud_question": {
+     "title": "原始表：MAUD 題目"
+    },
+    "maud_answer": {
+     "title": "原始表：MAUD 答案選項"
+    },
+    "maud_text": {
+     "title": "原始表：MAUD 原文"
+    },
+    "maud_example": {
+     "title": "原始表：MAUD 例題"
+    },
+    "ledgar_label": {
+     "title": "原始表：LEDGAR 標籤"
+    },
+    "ledgar_provision": {
+     "title": "原始表：LEDGAR 條款"
+    },
+    "ruling_fts": {
+     "hidden": true
+    },
+    "ruling_fts_data": {
+     "hidden": true
+    },
+    "ruling_fts_idx": {
+     "hidden": true
+    },
+    "ruling_fts_docsize": {
+     "hidden": true
+    },
+    "ruling_fts_config": {
+     "hidden": true
+    },
+    "ruling_fts_content": {
+     "hidden": true
+    },
+    "basis_status": {
+     "hidden": true
     }
    },
    "queries": {
@@ -165,7 +258,7 @@
      "hide_sql": true
     },
     "某條規則的逐字依據": {
-     "sql": "SELECT b.role AS 依據性質, coalesce(b.law_article_id, d.title, b.stat_contract_type_id || ' / ' || b.stat_clause_type_id) AS 出處, b.quote AS 逐字引文, b.quote_sha256 AS 引文指紋 FROM rule_basis b LEFT JOIN section s ON s.id = b.section_id LEFT JOIN document d ON d.id = s.document_id WHERE b.rule_id = :規則編號",
+     "sql": "SELECT b.role AS 依據性質, coalesce(b.law_article_id, d.title, g.doc_no, b.stat_contract_type_id || ' / ' || b.stat_clause_type_id) AS 出處, CASE bs.status WHEN 'current' THEN '現行' WHEN 'repealed' THEN '已廢止' ELSE '已刪除' END AS 依據效力, bs.reason AS 效力說明, b.quote AS 逐字引文, b.quote_sha256 AS 引文指紋 FROM rule_basis b JOIN basis_status bs ON bs.rule_basis_id = b.id LEFT JOIN section s ON s.id = b.section_id LEFT JOIN document d ON d.id = s.document_id LEFT JOIN ruling g ON g.id = b.ruling_id WHERE b.rule_id = :規則編號",
      "description": "輸入規則編號，例如 DA-001-S 或 EY- 開頭的官方規則",
      "hide_sql": true
     },
@@ -180,13 +273,23 @@
      "hide_sql": true
     },
     "律師標註了哪些條款（CUAD）": {
-     "sql": "SELECT d.title AS 合約, c.label_en AS 條款類型, a.text AS 律師標註原文 FROM annotation a JOIN document d ON d.id = a.document_id JOIN clause_type c ON c.id = a.clause_type_id WHERE c.label_en LIKE '%' || :條款類型 || '%' LIMIT 200",
+     "sql": "SELECT d.title AS 合約, c.label_en AS 條款類型, a.text AS 律師標註原文 FROM clause_type c CROSS JOIN annotation a ON a.clause_type_id = c.id JOIN document d ON d.id = a.document_id WHERE c.source_id = 'cuad' AND c.label_en LIKE '%' || :條款類型 || '%' LIMIT 200",
      "description": "例如：Non-Compete、Governing Law、Termination For Convenience",
      "hide_sql": true
     },
     "版本資訊": {
      "sql": "SELECT key AS 項目, value AS 值 FROM kb_meta",
      "description": "這一版的版本號、建庫時間、git 版本、內容指紋、使用的原始快照",
+     "hide_sql": true
+    },
+    "查行政函釋": {
+     "sql": "SELECT f.id AS 函釋代碼, g.issued_on AS 發文日期, g.doc_no AS 發文文號, CASE g.repealed WHEN 1 THEN '已廢止' ELSE '現行' END AS 效力, snippet(ruling_fts, 2, '【', '】', '…', 40) AS 命中片段 FROM ruling_fts f JOIN ruling g ON g.id = f.id WHERE ruling_fts MATCH :函釋關鍵字 ORDER BY rank LIMIT 200",
+     "description": "金管會／銀行局行政函釋全文搜尋（中文三字以上），例如：信用卡、存款帳戶、洗錢防制",
+     "hide_sql": true
+    },
+    "某個 NDA 假設的判定統計（ContractNLI）": {
+     "sql": "SELECT h.id AS 假設代碼, h.short_description AS 假設, l.choice AS 判定, count(*) AS 份數 FROM nli_hypothesis h JOIN nli_label l ON l.hypothesis_id = h.id WHERE h.short_description LIKE '%' || :假設關鍵字 || '%' GROUP BY h.id, l.choice",
+     "description": "例如：Survival、reverse engineer、Return",
      "hide_sql": true
     }
    }

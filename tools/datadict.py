@@ -16,6 +16,12 @@ TABLE_ZH = {
     'rule': '審閱規則', 'rule_scope': '規則適用範圍', 'rule_basis': '規則依據（逐字引文）', 'confirm_question': '套用前要先確認的問題',
     'relation_type': '多約關係種類', 'cross_check': '多約交叉檢查', 'cross_check_clause': '交叉檢查要比的條款', 'rule_cross_check': '規則↔交叉檢查',
     'kb_meta': '版本資訊',
+    'ruling': '行政函釋（金管會 RSS＋銀行局全文）', 'ruling_repeal': '函釋廢止公告 → 被廢止文號',
+    'nli_hypothesis': 'ContractNLI 假設（17 個）', 'nli_document': 'ContractNLI 文件（對應 document）', 'nli_span': 'ContractNLI 段落位置',
+    'nli_label': 'ContractNLI 判定（蘊含／矛盾／未提及）', 'nli_evidence': 'ContractNLI 證據段落',
+    'acord_query': 'ACORD 律師查詢', 'acord_clause': 'ACORD 條款', 'acord_pair': 'ACORD 查詢×條款評分（0–4＝1–5 星）',
+    'maud_question': 'MAUD 題目', 'maud_answer': 'MAUD 答案選項與標籤', 'maud_text': 'MAUD 交易要點原文（去重）', 'maud_example': 'MAUD 例題',
+    'ledgar_label': 'LEDGAR 主題標籤（僅供訓練評測）', 'ledgar_provision': 'LEDGAR 條款（僅供訓練評測）',
 }
 
 

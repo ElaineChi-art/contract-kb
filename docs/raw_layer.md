@@ -6,7 +6,7 @@
 
 ## 一、結論先講
 
-- 五個資料來源，各有一支下載程式，都可以重跑。
+- 十一個資料來源，各有一支下載程式，都可以重跑（2026-12-23 新增 6 個，見第三節最後）。
 - 每跑一次產生一個新資料夾（快照），舊的不覆蓋、不刪。
 - 每個來源有一個 `LATEST` 檔，寫著「目前最新的成功快照」是哪一個。
 - 只要有任何一個檔案抓失敗，這一批就整個作廢，`LATEST` 不動，程式最後印出失敗清單。
@@ -75,6 +75,23 @@ data/raw/<來源>/
 - 抓每個 repo 根目錄所有 `.md`（條款本文＋README），另存目錄清單 `<repo>.tree.json`。
 - 和 sali 一樣：鎖定 commit、用 git 指紋比對。
 - 授權 CC BY 4.0（依專案既有紀錄）；各 repo README 的授權文字是否一致：待確認。
+
+### 2026-12-23 新增的 6 個來源
+
+| 來源代號 | 內容 | 官方網址 | 授權（以實際下載內容為準） | 怎麼鎖定版本 |
+|---|---|---|---|---|
+| `contractnli` | ContractNLI：`contract-nli.zip`（train/dev/test JSON＋原始 PDF 等 608 檔） | https://stanfordnlp.github.io/contract-nli/ | CC BY 4.0（zip 內 LICENSE 全文、TERMS） | HTTP ETag＋Last-Modified（官方沒有版本號），另存 zip sha256 |
+| `acord` | ACORD：`ACORD Dataset & ReadMe.zip`＋README | https://huggingface.co/datasets/theatticusproject/acord | CC BY 4.0（卡片＋README） | HF revision |
+| `maud` | MAUD v1：train/dev/test 三個 CSV＋README PDF（不抓 152 份合約全文） | https://huggingface.co/datasets/theatticusproject/maud | CC BY 4.0（卡片） | HF revision |
+| `fsc` | 金管會最新法令函釋 RSS（最新 20 則）＋平臺詮釋資料 | https://data.gov.tw/dataset/10294 | 政府資料開放授權條款－第1版（平臺授權代碼 1） | RSS 最新一則日期；**每個快照都保留** |
+| `fscbank` | 銀行局行政函釋全文資料集 XML＋平臺詮釋資料 | https://data.gov.tw/dataset/135272 | 政府資料開放授權條款－第1版（平臺授權代碼 1） | XML 根節點 `UpdateDate` |
+| `ledgar` | LexGLUE ledgar 三個 parquet＋README | https://huggingface.co/datasets/coastalcph/lex_glue | **待確認**：卡片 YAML 寫 cc-by-4.0，但 Licensing Information 寫 More Information Needed | HF revision |
+
+- HF 三個來源：授權欄不是 `cc-by-4.0`（ACORD、MAUD）或資料集變成需要登入 → 整批失敗；LEDGAR 不擋授權，但把卡片寫什麼記進清單（`card_license_yaml`、`card_licensing_information`、`license_status: unconfirmed`）。
+- HF 檔案網址含 revision：上游沒改版時直接沿用上一快照，不重抓（`--full` 才重抓）。
+- 政府開放資料：平臺上的授權代碼不是 1、或下載網址換了 → 整批失敗，等人確認。
+- 銀行局 XML 的欄位順序（發文機關、發文日期、發文文號、廢止註記、全文內容、附件、更新日期）一變就整批失敗。
+- 2026-12-23 第一次抓取：ContractNLI 62.3MB、ACORD 3.0MB、MAUD 117.4MB、fsc 49KB、fscbank 3.5MB、LEDGAR 26.4MB。
 
 ---
 

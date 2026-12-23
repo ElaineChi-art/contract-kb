@@ -47,7 +47,8 @@ def test_REQ02_每筆文件都追得到原始快照(kb):
 
 def test_REQ02_匯入來源全部進正式庫且數量齊全(kb):
     # 使用者要求「所有匯入的來源都要建成系統資料庫」：數量以上游為準，少一份就失敗
-    want = {('ey', 'template'): 96, ('ey', 'mandatory_items'): 88, ('cuad', 'real_contract'): 510, ('commonpaper', 'template'): 12}
+    want = {('ey', 'template'): 96, ('ey', 'mandatory_items'): 88, ('cuad', 'real_contract'): 510, ('commonpaper', 'template'): 12,
+            ('contractnli', 'real_contract'): 607}
     got = {(a, b): n for a, b, n in kb.execute('SELECT source_id, kind, count(*) FROM document GROUP BY 1, 2')}
     assert got == want
     assert q1(kb, "SELECT count(*) FROM clause_type WHERE source_id='cuad'") == 41
@@ -67,7 +68,11 @@ def test_REQ02_每個類型都有中文名且標明來源(kb):
 
 def test_REQ04_快照記錄上游版本與指紋(kb):
     assert q1(kb, "SELECT count(*) FROM raw_file WHERE length(sha256)<>64") == 0
-    assert q1(kb, "SELECT count(*) FROM source_snapshot WHERE source_id IN ('cuad','moj') AND upstream_version IS NULL") == 0
+    assert q1(kb, "SELECT count(*) FROM source_snapshot WHERE source_id IN ('cuad','moj','contractnli','acord','maud','fsc','fscbank','ledgar') AND upstream_version IS NULL") == 0
+    # HF 來源鎖定 40 碼 revision
+    for sid in ('acord', 'maud', 'ledgar'):
+        uv = json.loads(q1(kb, "SELECT upstream_version FROM source_snapshot WHERE source_id=?", sid))
+        assert uv['type'] == 'hf-revision' and re.fullmatch(r'[0-9a-f]{40}', uv['id']), sid
 
 
 # ── 清理層 ──
@@ -278,7 +283,8 @@ def test_REQ18_主要查詢有用索引(kb):
 
 
 def test_REQ21_沒有使用者真實契約(kb):
-    assert q1(kb, "SELECT count(*) FROM document WHERE source_id NOT IN ('sali','cuad','ey','moj','commonpaper','curation')") == 0
+    assert q1(kb, "SELECT count(*) FROM document WHERE source_id NOT IN ('sali','cuad','ey','moj','commonpaper','curation','contractnli')") == 0
+    assert q1(kb, "SELECT count(*) FROM source WHERE id NOT IN ('sali','cuad','ey','moj','commonpaper','curation','contractnli','acord','maud','fsc','fscbank','ledgar')") == 0
     assert q1(kb, "SELECT count(*) FROM source WHERE redistributable=0") == 0
 
 
@@ -298,7 +304,8 @@ def test_REQ18_品質關卡真的會擋髒資料(scratch):
         assert any(want in n for n in names), (want, names)
 
 
-EXAMPLE = {'關鍵字': '審閱期間', '類型關鍵字': '郵輪', '規則編號': 'DA-001', '法規名稱': '消費者保護法', '條號': '17', '條款類型': 'Governing Law'}
+EXAMPLE = {'關鍵字': '審閱期間', '類型關鍵字': '郵輪', '規則編號': 'DA-001', '法規名稱': '消費者保護法', '條號': '17', '條款類型': 'Governing Law',
+           '函釋關鍵字': '信用卡', '假設關鍵字': 'Survival'}
 
 
 def test_REQ20_瀏覽頁每個預存查詢都查得到資料(kb):
@@ -313,3 +320,139 @@ def test_REQ20_瀏覽頁每個預存查詢都查得到資料(kb):
                 empty.append(name)
     st.close()
     assert not empty, empty
+
+
+# ── 2026-12-23 新增來源：ContractNLI、ACORD、MAUD、金管會函釋、LEDGAR、依據效力 ──
+def test_REQ02_新來源筆數與上游一致(kb):
+    """筆數以實際下載內容為準（2026-12-23 實測）；上游一次性資料集不會變，變了就是載入出錯。"""
+    exact = {'nli_hypothesis': 17, 'nli_document': 607, 'nli_label': 607 * 17, 'nli_span': 48058, 'nli_evidence': 11973,
+             'acord_query': 114, 'acord_clause': 3931, 'acord_pair': 126659,
+             'maud_question': 144, 'maud_text': 8226, 'maud_example': 39231,
+             'ledgar_label': 100, 'ledgar_provision': 80000}
+    got = {t: q1(kb, f'SELECT count(*) FROM {t}') for t in exact}
+    assert got == exact
+    # MAUD 官方 README：main 20,623、abridged 14,928、rare answers 3,680
+    assert dict(kb.execute('SELECT data_type, count(*) FROM maud_example GROUP BY 1')) == {'main': 20623, 'abridged': 14928, 'rare_answers': 3680}
+    # 函釋會隨上游增加：銀行局 1,428 則（上游 1,429 列含 1 列完全重複）、廢止註記 210；RSS 至少 20 則
+    assert q1(kb, "SELECT count(*) FROM ruling WHERE source_id='fscbank'") >= 1428
+    assert q1(kb, "SELECT count(*) FROM ruling WHERE source_id='fscbank' AND repeal_source='upstream_note'") >= 210
+    assert q1(kb, "SELECT count(*) FROM ruling WHERE source_id='fsc'") >= 20
+
+
+def test_REQ22_授權狀態與出處(kb):
+    st = {r[0]: r[1:] for r in kb.execute('SELECT id, license, license_status, use_scope, attribution FROM source')}
+    for sid in ('contractnli', 'acord', 'maud'):
+        assert st[sid][0] == 'CC-BY-4.0' and st[sid][1:3] == ('confirmed', 'review'), sid
+    for sid in ('fsc', 'fscbank'):
+        assert '政府資料開放授權' in st[sid][0] and '政府資料開放授權條款－第1版' in st[sid][3], sid
+    assert st['ledgar'][1:3] == ('unconfirmed', 'training_eval_only') and '待確認' in st['ledgar'][0]
+    assert all(v[3] for v in st.values())
+    row = kb.execute("SELECT 授權狀態, 用途 FROM \"01_資料來源\" WHERE 來源='ledgar'").fetchone()
+    assert row == ('待確認', '僅供訓練評測，不當審閱依據')
+
+
+def test_REQ05_ContractNLI證據逐字對得上原文(kb):
+    # 證據位置對原文（text_raw）；抽一個已知假設檢查證據文字真的在談該主題
+    bad = q1(kb, """SELECT count(*) FROM nli_span p JOIN document_text t ON t.document_id=p.document_id
+                    WHERE p.char_end > length(t.text_raw) OR length(substr(t.text_raw, p.char_start+1, p.char_end-p.char_start)) <> p.char_end-p.char_start""")
+    assert bad == 0
+    ev = [r[0] for r in kb.execute("""SELECT group_concat(substr(t.text_raw, p.char_start+1, p.char_end-p.char_start), ' ') FROM nli_evidence e
+             JOIN nli_label l ON l.document_id=e.document_id AND l.hypothesis_id=e.hypothesis_id
+             JOIN nli_span p ON p.document_id=e.document_id AND p.idx=e.span_idx JOIN document_text t ON t.document_id=e.document_id
+             WHERE e.hypothesis_id='nda-11' AND l.choice='Entailment' GROUP BY e.document_id""")]
+    assert len(ev) > 50 and sum('revers' in x.lower() for x in ev) / len(ev) > 0.85   # 每份的證據合起來談的是「還原工程」（少數用改寫說法，2026-12-23 實測 72/80）
+
+
+def test_REQ09_新表拒絕不合法資料(scratch):
+    bad = [
+        "UPDATE acord_pair SET score=5 WHERE rowid=1",
+        "UPDATE nli_label SET choice='Maybe' WHERE rowid=1",
+        "UPDATE maud_example SET contract_name='contract_1' WHERE data_type='rare_answers' AND rowid=(SELECT min(rowid) FROM maud_example WHERE data_type='rare_answers')",
+        "UPDATE maud_example SET answer='不存在的答案' WHERE rowid=1",
+        "INSERT INTO source (id,publisher,title,homepage_url,license,redistributable,update_frequency,license_status,use_scope) VALUES ('x','p','t','https://x','?',1,'n','unconfirmed','review')",
+        "INSERT INTO rule_basis (rule_id,role,law_article_id,ruling_id,quote,quote_sha256) VALUES ((SELECT id FROM rule LIMIT 1),'governing_law','TW:民法:1',(SELECT id FROM ruling LIMIT 1),'x','" + 'a' * 64 + "')",
+        "UPDATE ruling SET repealed=1 WHERE repealed=0 AND rowid=(SELECT min(rowid) FROM ruling WHERE repealed=0)",
+        "UPDATE ruling SET issued_on='115/12/21' WHERE rowid=1",
+        "INSERT INTO nli_evidence VALUES ((SELECT document_id FROM nli_document LIMIT 1), 'nda-1', 999999)",
+        "UPDATE ledgar_provision SET label_id=100 WHERE rowid=1",
+    ]
+    for sql in bad:
+        with pytest.raises(sqlite3.IntegrityError):
+            scratch.execute(sql)
+            fk = scratch.execute('PRAGMA foreign_key_check').fetchall()
+            if fk:
+                raise sqlite3.IntegrityError(f'foreign key: {fk[:1]}')
+
+
+def test_REQ23_依據效力旗標(scratch):
+    """法規廢止 → 已廢止；條文刪除 → 已刪除；函釋廢止 → 已廢止。官方規則的適用法律依據失效 → 關卡擋下。"""
+    from pipeline import gates
+    assert q1(scratch, "SELECT count(*) FROM basis_status WHERE status<>'current'") == 0      # 現行庫全部現行（關卡保證）
+    bid, aid = scratch.execute("""SELECT b.id, b.law_article_id FROM rule_basis b JOIN rule r ON r.id=b.rule_id
+                                  WHERE r.origin='official' AND b.law_article_id IS NOT NULL LIMIT 1""").fetchone()
+    scratch.execute("UPDATE law SET abandoned=1 WHERE id=(SELECT law_id FROM law_article WHERE id=?)", (aid,))
+    assert scratch.execute('SELECT status, reason FROM basis_status WHERE rule_basis_id=?', (bid,)).fetchone() == ('repealed', '法規已廢止')
+    names = {b['name'] for b in gates.run_all(scratch, None)[1]}
+    assert any('適用法律依據必須現行' in n for n in names)
+    scratch.execute("UPDATE law SET abandoned=0 WHERE id=(SELECT law_id FROM law_article WHERE id=?)", (aid,))
+    scratch.execute("UPDATE law_article SET is_deleted=1 WHERE id=?", (aid,))
+    assert scratch.execute('SELECT status FROM basis_status WHERE rule_basis_id=?', (bid,)).fetchone()[0] == 'deleted'
+    scratch.execute("UPDATE law_article SET is_deleted=0 WHERE id=?", (aid,))
+    # 草稿規則引用已廢止函釋：只提示、⑧ 檢視標出，不擋發布
+    rid, txt = scratch.execute("SELECT id, text_clean FROM ruling WHERE repealed=1 AND length(text_clean) > 20 LIMIT 1").fetchone()
+    draft = q1(scratch, "SELECT id FROM rule WHERE status='draft' LIMIT 1")
+    q = txt[:20]
+    scratch.execute('INSERT INTO rule_basis (rule_id,role,ruling_id,quote,quote_sha256) VALUES (?,?,?,?,?)',
+                    (draft, 'reference', rid, q, hashlib.sha256(q.encode()).hexdigest()))
+    rows, blocked = gates.run_all(scratch, None)
+    assert not blocked, [b['name'] for b in blocked]
+    warn = [r for r in rows if r['name'].startswith('草稿規則引用已失效')][0]
+    assert warn['value'] == 1
+    flag = scratch.execute('SELECT 效力旗標, 失效依據 FROM "08_依據效力" WHERE 規則編號=?', (draft,)).fetchone()
+    assert flag[0].startswith('⚠️') and rid in flag[1]
+
+
+def test_REQ18_新來源關卡真的會擋髒資料(scratch):
+    from pipeline import gates
+    d = q1(scratch, 'SELECT document_id FROM nli_document LIMIT 1')
+    scratch.execute("DELETE FROM nli_evidence WHERE document_id=? AND hypothesis_id='nda-1'", (d,))
+    scratch.execute("DELETE FROM nli_label WHERE document_id=? AND hypothesis_id='nda-1'", (d,))              # 少一個假設
+    dn, hn = scratch.execute("SELECT document_id, hypothesis_id FROM nli_label WHERE choice='NotMentioned' LIMIT 1").fetchone()
+    scratch.execute('INSERT INTO nli_evidence VALUES (?,?,0)', (dn, hn))                                         # 未提及卻有證據
+    scratch.execute("UPDATE acord_pair SET split='train' WHERE rowid=(SELECT min(p.rowid) FROM acord_pair p JOIN acord_query q ON q.id=p.query_id WHERE q.split='test')")
+    scratch.execute("UPDATE maud_text SET text=text||' ' WHERE rowid=1")                                        # 原文被改、代碼沒變
+    scratch.execute("UPDATE source SET license_status='confirmed' WHERE id='ledgar'")
+    scratch.execute("UPDATE ruling SET text_clean=text_clean||'<br>&nbsp;' WHERE rowid=1")                       # HTML 殘留
+    scratch.execute("UPDATE ruling SET repeal_note_raw='廢' WHERE repealed=0 AND rowid=(SELECT min(rowid) FROM ruling WHERE repealed=0)")
+    # 授權待確認的來源被拿來當依據
+    rid, txt = scratch.execute("SELECT id, text_clean FROM ruling WHERE source_id='fscbank' AND repealed=0 AND length(text_clean)>20 LIMIT 1").fetchone()
+    scratch.execute('INSERT INTO rule_basis (rule_id,role,ruling_id,quote,quote_sha256) VALUES ((SELECT id FROM rule WHERE status=\'draft\' LIMIT 1),\'reference\',?,?,?)',
+                    (rid, txt[:10], hashlib.sha256(txt[:10].encode()).hexdigest()))
+    scratch.execute("UPDATE source SET license_status='unconfirmed', use_scope='training_eval_only' WHERE id='fscbank'")
+    _, blocked = gates.run_all(scratch, None)
+    names = {b['name'] for b in blocked}
+    for want in ('個假設都有判定', '未提及不得有證據', '資料分割與查詢一致', 'MAUD 原文代碼', 'LEDGAR 標示授權待確認',
+                 'HTML', '上游有廢止註記', '不得當規則依據'):
+        assert any(want in n for n in names), (want, names)
+
+
+def test_REQ18_ACORD與MAUD內容合理(kb):
+    # ACORD：0–4 分；每個查詢都有 4 星以上條款；查詢的資料分割三種都有
+    assert dict(kb.execute('SELECT split, count(*) FROM acord_query GROUP BY 1')) == {'train': 51, 'valid': 6, 'test': 57}
+    # MAUD：同一題同一答案只有一個標籤（schema 主鍵保證），多選題子題標籤只有 0/1
+    assert q1(kb, "SELECT count(*) FROM maud_answer a JOIN maud_question q ON q.id=a.question_id WHERE q.subquestion IS NOT NULL AND a.label NOT IN (0,1)") == 0
+    assert q1(kb, "SELECT count(DISTINCT question) FROM maud_question") == 92
+
+
+def test_REQ16_依據失效會被偵測(scratch):
+    """法規被廢止（文字沒變）也要出變動事件，並列出受影響規則；文字指紋不受影響（不誤報為 changed）。"""
+    from pipeline import state
+    st = sqlite3.connect(':memory:')
+    st.executescript((ROOT / 'schema' / 'state.sql').read_text(encoding='utf-8'))
+    state.record_publish(st, state.start_run(st, 't'), 'v1', state.current_fingerprints(scratch), [], [])
+    scratch.execute("UPDATE law SET abandoned=1 WHERE id='TW:民法'")
+    changes, _ = state.diff_against_previous(st, scratch, 'v1')
+    assert changes and {c[0] for c in changes} == {'added'} and {c[1] for c in changes} == {'basis_status'}
+    hit = [c for c in changes if c[2] == 'law_article:TW:民法:103']
+    expect = {r for (r,) in scratch.execute("SELECT DISTINCT rule_id FROM rule_basis WHERE law_article_id='TW:民法:103'")}
+    assert hit and set(hit[0][5]) == expect

@@ -60,12 +60,23 @@ def current_fingerprints(kb):
         fp[('law_article', aid)] = h(text)
     for key, text in section_keys(kb).values():
         fp[('section_key', key)] = h(text)
+    for (rid, text) in kb.execute('SELECT DISTINCT g.id, g.text_clean FROM rule_basis b JOIN ruling g ON g.id=b.ruling_id'):
+        fp[('ruling', rid)] = h(text)
+    # 依據效力：只記「已失效」的依據（現行的不記，避免第一次加入時全部誤報）；現行→失效會出現 added 事件，受影響規則要重新確認
+    for ref, status in kb.execute('''SELECT DISTINCT coalesce('law_article:' || b.law_article_id, 'ruling:' || b.ruling_id), bs.status
+                                     FROM basis_status bs JOIN rule_basis b ON b.id=bs.rule_basis_id WHERE bs.status<>'current' '''):
+        fp[('basis_status', ref)] = h(status)
     return fp
 
 
 def affected(kb, ref_kind, ref_id, _keys=None):
     if ref_kind == 'law_article':
         return sorted(r[0] for r in kb.execute('SELECT DISTINCT rule_id FROM rule_basis WHERE law_article_id=?', (ref_id,)))
+    if ref_kind == 'ruling':
+        return sorted(r[0] for r in kb.execute('SELECT DISTINCT rule_id FROM rule_basis WHERE ruling_id=?', (ref_id,)))
+    if ref_kind == 'basis_status':
+        kind, _, rid = ref_id.partition(':')
+        return affected(kb, kind, rid)
     keys = _keys if _keys is not None else section_keys(kb)
     sids = [sid for sid, (k, _) in keys.items() if k == ref_id]
     return sorted({r[0] for sid in sids for r in kb.execute('SELECT rule_id FROM rule_basis WHERE section_id=?', (sid,))})

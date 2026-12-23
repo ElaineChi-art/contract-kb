@@ -23,7 +23,11 @@ CREATE TABLE source (
   homepage_url     TEXT NOT NULL CHECK (homepage_url LIKE 'http%' OR homepage_url LIKE 'local:%'),
   license          TEXT NOT NULL CHECK (license <> ''),
   redistributable  INTEGER NOT NULL CHECK (redistributable IN (0,1)),
-  update_frequency TEXT NOT NULL
+  update_frequency TEXT NOT NULL,
+  license_status   TEXT NOT NULL DEFAULT 'confirmed' CHECK (license_status IN ('confirmed','unconfirmed')),   -- 授權是否已確認
+  use_scope        TEXT NOT NULL DEFAULT 'review' CHECK (use_scope IN ('review','training_eval_only')),     -- 可當審閱依據／僅供訓練評測
+  attribution      TEXT,                                                                                    -- 依授權要註明的出處
+  CHECK (license_status = 'confirmed' OR use_scope = 'training_eval_only')
 );
 CREATE TABLE source_snapshot (
   id               TEXT PRIMARY KEY,                    -- <source_id>@<snapshot_id>
@@ -187,6 +191,140 @@ CREATE TABLE law_article (
   UNIQUE (law_id, article_no)
 );
 
+-- ───────── 行政函釋（金管會最新法令函釋 RSS＋銀行局行政函釋全文）─────────
+CREATE TABLE ruling (
+  id             TEXT PRIMARY KEY,               -- fsc:<dataserno>／fscbank:<文號數字>[~n]
+  source_id      TEXT NOT NULL REFERENCES source(id) CHECK (source_id IN ('fsc','fscbank')),
+  snapshot_id    TEXT NOT NULL REFERENCES source_snapshot(id),
+  issuer         TEXT NOT NULL,                  -- 發文機關
+  issued_on      TEXT CHECK (issued_on IS NULL OR date(issued_on) IS issued_on),
+  issued_on_raw  TEXT NOT NULL,                  -- 上游原字串（西元 yyyymmdd 或 RSS pubDate）
+  doc_no         TEXT,                           -- 發文文號（原樣）
+  doc_no_digits  TEXT CHECK (doc_no_digits IS NULL OR doc_no_digits GLOB '[0-9]*'),   -- 文號中的數字，跨來源比對用
+  title          TEXT,
+  url            TEXT,
+  text_raw       TEXT NOT NULL,                  -- 上游全文原樣（RSS 為 HTML）
+  text_clean     TEXT NOT NULL,                  -- 清理後（去 HTML、去排版空白），供搜尋與引文
+  repeal_note_raw TEXT,                          -- 上游「廢止註記」原文
+  repealed       INTEGER NOT NULL CHECK (repealed IN (0,1)),
+  repeal_source  TEXT CHECK (repeal_source IS NULL OR repeal_source IN ('upstream_note','repeal_notice')),
+  updated_on     TEXT CHECK (updated_on IS NULL OR date(updated_on) IS updated_on),
+  CHECK ((repealed = 1) = (repeal_source IS NOT NULL)),
+  CHECK (repeal_source IS NOT 'upstream_note' OR repeal_note_raw IS NOT NULL)
+);
+CREATE TABLE ruling_repeal (                   -- 「廢止…號令」公告 → 被廢止的文號（R-FSC-REPEAL-TITLE 規則解析）
+  repealing_ruling_id TEXT NOT NULL REFERENCES ruling(id),
+  cited_doc_no        TEXT NOT NULL,             -- 公告標題中被廢止的文號（原樣）
+  cited_doc_digits    TEXT NOT NULL CHECK (cited_doc_digits GLOB '[0-9]*'),
+  target_ruling_id    TEXT REFERENCES ruling(id),  -- 本庫有收錄該函釋時才有
+  PRIMARY KEY (repealing_ruling_id, cited_doc_digits),
+  CHECK (target_ruling_id IS NULL OR target_ruling_id <> repealing_ruling_id)
+);
+
+-- ───────── ContractNLI（NDA × 17 假設：蘊含／矛盾／未提及＋證據段落）─────────
+CREATE TABLE nli_hypothesis (
+  id                TEXT PRIMARY KEY CHECK (id GLOB 'nda-[0-9]*'),
+  short_description TEXT NOT NULL,
+  hypothesis        TEXT NOT NULL CHECK (length(hypothesis) > 0)
+);
+CREATE TABLE nli_document (                    -- 契約本文在 document／document_text（kind=real_contract）
+  document_id   TEXT PRIMARY KEY REFERENCES document(id) ON DELETE CASCADE,
+  upstream_id   INTEGER NOT NULL UNIQUE,
+  split         TEXT NOT NULL CHECK (split IN ('train','dev','test')),
+  document_type TEXT NOT NULL CHECK (document_type IN ('search-pdf','sec-text','sec-html')),
+  file_name     TEXT NOT NULL
+);
+CREATE TABLE nli_span (                        -- 上游切好的句子／列舉項，位置對 document_text.text_raw
+  document_id TEXT NOT NULL REFERENCES nli_document(document_id) ON DELETE CASCADE,
+  idx         INTEGER NOT NULL CHECK (idx >= 0),
+  char_start  INTEGER NOT NULL CHECK (char_start >= 0),
+  char_end    INTEGER NOT NULL,
+  PRIMARY KEY (document_id, idx),
+  CHECK (char_end > char_start)
+);
+CREATE TABLE nli_label (
+  document_id   TEXT NOT NULL REFERENCES nli_document(document_id) ON DELETE CASCADE,
+  hypothesis_id TEXT NOT NULL REFERENCES nli_hypothesis(id),
+  choice        TEXT NOT NULL CHECK (choice IN ('Entailment','Contradiction','NotMentioned')),
+  PRIMARY KEY (document_id, hypothesis_id)
+);
+CREATE TABLE nli_evidence (
+  document_id   TEXT NOT NULL,
+  hypothesis_id TEXT NOT NULL,
+  span_idx      INTEGER NOT NULL,
+  PRIMARY KEY (document_id, hypothesis_id, span_idx),
+  FOREIGN KEY (document_id, hypothesis_id) REFERENCES nli_label(document_id, hypothesis_id) ON DELETE CASCADE,
+  FOREIGN KEY (document_id, span_idx) REFERENCES nli_span(document_id, idx)
+);
+
+-- ───────── ACORD（律師查詢 × 條款，1–5 星）─────────
+CREATE TABLE acord_query (
+  id              TEXT PRIMARY KEY,              -- 上游 _id（即查詢文字）
+  text            TEXT NOT NULL CHECK (length(text) > 0),
+  category        TEXT NOT NULL,
+  parent_query_id TEXT REFERENCES acord_query(id),
+  query_type      TEXT NOT NULL,
+  split           TEXT NOT NULL CHECK (split IN ('train','valid','test')),
+  CHECK (parent_query_id IS NULL OR parent_query_id <> id)
+);
+CREATE TABLE acord_clause (
+  id   TEXT PRIMARY KEY CHECK (length(id) > 0),
+  text TEXT NOT NULL CHECK (length(text) > 0)
+);
+CREATE TABLE acord_pair (
+  query_id  TEXT NOT NULL REFERENCES acord_query(id),
+  clause_id TEXT NOT NULL REFERENCES acord_clause(id),
+  split     TEXT NOT NULL CHECK (split IN ('train','valid','test')),   -- 來自哪個 qrels 檔
+  score     INTEGER NOT NULL CHECK (score BETWEEN 0 AND 4),            -- 0–4（＝律師評 1–5 星）
+  PRIMARY KEY (query_id, clause_id)
+);
+
+-- ───────── MAUD（併購協議交易要點問答）─────────
+CREATE TABLE maud_question (
+  id          TEXT PRIMARY KEY,                  -- 上游 id（question＋subquestion 一組一號；多選題的子題為「題號-序號」）
+  question    TEXT NOT NULL,
+  subquestion TEXT,                              -- 多選題的選項；單選題為 NULL（上游寫 <NONE>）
+  category    TEXT NOT NULL,
+  text_type   TEXT NOT NULL
+);
+CREATE TABLE maud_answer (                     -- 每題出現過的答案與上游整數標籤（答案決定標籤；多選題的子題標籤是 0/1＝是否選到該子題）
+  question_id TEXT NOT NULL REFERENCES maud_question(id),
+  answer      TEXT NOT NULL CHECK (length(answer) > 0),
+  label       INTEGER NOT NULL CHECK (label >= 0),
+  PRIMARY KEY (question_id, answer)
+);
+CREATE TABLE maud_text (                       -- 交易要點原文，去重（同一段文字被多題共用）
+  id   TEXT PRIMARY KEY CHECK (length(id) = 64),  -- sha256(text)
+  text TEXT NOT NULL CHECK (length(text) > 0)
+);
+CREATE TABLE maud_example (
+  id            TEXT PRIMARY KEY,                -- <split>:<CSV 資料列號>
+  split         TEXT NOT NULL CHECK (split IN ('train','dev','test')),
+  row_no        INTEGER NOT NULL CHECK (row_no >= 1),
+  data_type     TEXT NOT NULL CHECK (data_type IN ('main','abridged','rare_answers')),
+  contract_name TEXT CHECK (contract_name IS NULL OR contract_name GLOB 'contract_[0-9]*'),   -- 上游匿名合約代號；rare_answers 是律師改寫的反事實文字，為 NULL
+  question_id   TEXT NOT NULL REFERENCES maud_question(id),
+  answer        TEXT NOT NULL,
+  text_id       TEXT NOT NULL REFERENCES maud_text(id),
+  FOREIGN KEY (question_id, answer) REFERENCES maud_answer(question_id, answer),
+  CHECK ((data_type = 'rare_answers') = (contract_name IS NULL)),
+  UNIQUE (split, row_no)
+);
+
+-- ───────── LEDGAR（授權待確認：僅供訓練評測，不當審閱依據）─────────
+CREATE TABLE ledgar_label (
+  id   INTEGER PRIMARY KEY CHECK (id >= 0),
+  name TEXT NOT NULL UNIQUE
+);
+CREATE TABLE ledgar_provision (
+  id       TEXT PRIMARY KEY,                     -- <split>:<parquet 列號>
+  split    TEXT NOT NULL CHECK (split IN ('train','validation','test')),
+  row_no   INTEGER NOT NULL CHECK (row_no >= 0),
+  label_id INTEGER NOT NULL REFERENCES ledgar_label(id),
+  text     TEXT NOT NULL CHECK (length(text) > 0),
+  UNIQUE (split, row_no)
+);
+
 -- ───────── 統計（取代寫在句子裡的數字）─────────
 CREATE TABLE clause_stat (
   contract_type_id TEXT NOT NULL REFERENCES contract_type(id),
@@ -227,7 +365,7 @@ CREATE TABLE rule_scope (
   CHECK (valid_from IS NULL OR valid_to IS NULL OR valid_from <= valid_to),
   UNIQUE (rule_id, contract_type_id, jurisdiction, party_role)
 );
-CREATE TABLE rule_basis (                      -- 恰好指向一種依據：法條／文件段落／統計
+CREATE TABLE rule_basis (                      -- 恰好指向一種依據：法條／文件段落／統計／行政函釋
   id                    INTEGER PRIMARY KEY,
   rule_id               TEXT NOT NULL REFERENCES rule(id) ON DELETE CASCADE,
   role                  TEXT NOT NULL CHECK (role IN ('governing_law','market_effect','reference')),
@@ -235,10 +373,11 @@ CREATE TABLE rule_basis (                      -- 恰好指向一種依據：法
   section_id            INTEGER REFERENCES section(id),
   stat_contract_type_id TEXT,
   stat_clause_type_id   TEXT,
+  ruling_id             TEXT REFERENCES ruling(id),          -- 行政函釋（金管會／銀行局）
   quote                 TEXT NOT NULL CHECK (length(quote) > 0),
   quote_sha256          TEXT NOT NULL CHECK (length(quote_sha256) = 64),
   FOREIGN KEY (stat_contract_type_id, stat_clause_type_id) REFERENCES clause_stat(contract_type_id, clause_type_id),
-  CHECK ((law_article_id IS NOT NULL) + (section_id IS NOT NULL) + (stat_clause_type_id IS NOT NULL) = 1),
+  CHECK ((law_article_id IS NOT NULL) + (section_id IS NOT NULL) + (stat_clause_type_id IS NOT NULL) + (ruling_id IS NOT NULL) = 1),
   CHECK ((stat_contract_type_id IS NULL) = (stat_clause_type_id IS NULL)),
   CHECK (stat_clause_type_id IS NULL OR role = 'reference')
 );
@@ -290,7 +429,15 @@ CREATE INDEX ix_document_source   ON document(source_id);
 CREATE INDEX ix_section_doc       ON section(document_id, idx);
 CREATE INDEX ix_section_parent    ON section(parent_id);
 CREATE INDEX ix_annotation_doc    ON annotation(document_id, clause_type_id);
+CREATE INDEX ix_annotation_type   ON annotation(clause_type_id);   -- 依條款類型查標註（網頁預存查詢，免全表掃描）
 CREATE INDEX ix_contract_type_par ON contract_type(parent_id);
+CREATE INDEX ix_rule_basis_ruling ON rule_basis(ruling_id);
+CREATE INDEX ix_ruling_digits     ON ruling(doc_no_digits);
+CREATE INDEX ix_nli_label_hyp     ON nli_label(hypothesis_id, choice);
+CREATE INDEX ix_acord_pair_clause ON acord_pair(clause_id);
+CREATE INDEX ix_maud_example_q    ON maud_example(question_id);
+CREATE INDEX ix_maud_example_text ON maud_example(text_id);
+CREATE INDEX ix_ledgar_label      ON ledgar_provision(label_id);
 
 -- ───────── 衍生值用 view 算，不存欄位 ─────────
 CREATE VIEW contract_type_status AS
@@ -310,3 +457,15 @@ WITH RECURSIVE k(section_id, document_id, stable_key) AS (
   FROM section s JOIN k ON s.parent_id = k.section_id
 )
 SELECT section_id, document_id, stable_key FROM k;
+
+-- 依據效力（類似 KeyCite）：每筆規則依據現在是否仍有效。法規廢止＝repealed、條文刪除＝deleted、函釋廢止＝repealed；
+-- 行政院公告段落與統計目前沒有上游廢止資訊，一律 current（docs/04 ADR-16）。
+CREATE VIEW basis_status AS
+SELECT b.id AS rule_basis_id, b.rule_id,
+       CASE WHEN b.law_article_id IS NOT NULL THEN CASE WHEN l.abandoned = 1 THEN 'repealed' WHEN a.is_deleted = 1 THEN 'deleted' ELSE 'current' END
+            WHEN b.ruling_id IS NOT NULL THEN CASE WHEN g.repealed = 1 THEN 'repealed' ELSE 'current' END
+            ELSE 'current' END AS status,
+       CASE WHEN b.law_article_id IS NOT NULL THEN CASE WHEN l.abandoned = 1 THEN '法規已廢止' WHEN a.is_deleted = 1 THEN '條文已刪除' END
+            WHEN b.ruling_id IS NOT NULL AND g.repealed = 1 THEN coalesce('函釋已廢止（' || g.repeal_source || '）', '函釋已廢止') END AS reason
+FROM rule_basis b LEFT JOIN law_article a ON a.id = b.law_article_id LEFT JOIN law l ON l.id = a.law_id
+     LEFT JOIN ruling g ON g.id = b.ruling_id;

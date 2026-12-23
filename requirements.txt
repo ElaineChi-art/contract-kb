@@ -2,3 +2,4 @@
 opencc-python-reimplemented==0.1.7
 pypdf==6.16.2
 pytest==8.4.2
+pyarrow==21.0.0

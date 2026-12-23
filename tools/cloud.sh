@@ -37,9 +37,13 @@ publish)
     echo "內容沒變（$v），已更新狀態庫"; echo "new_version=" >> "${GITHUB_OUTPUT:-/dev/null}"; exit 0
   fi
   gzip -c data/build/kb.sqlite > "$TMP/kb.sqlite.gz"
-  # 原始層只帶每個來源的 LATEST 快照（下次增量抓取與重建都只需要它）
+  # 原始層只帶每個來源的 LATEST 快照（下次增量抓取與重建都只需要它）；
+  # 滾動式來源（金管會 RSS 只列最新 20 則）帶全部快照，建庫時合併才會累積（ADR-13）
+  keep=" $("$PY" -c 'from pipeline.fetch import keep_all; print(" ".join(keep_all()))') "
   list=(); for d in data/raw/*/; do s=$(basename "$d"); [ -f "$d/LATEST" ] || continue
-    list+=("$s/LATEST" "$s/$(cat "$d/LATEST")"); done
+    if [[ "$keep" == *" $s "* ]]; then
+      list+=("$s/LATEST"); for q in "$d"*/; do n=$(basename "$q"); [[ $n == _* ]] && continue; [ -f "$q/manifest.json" ] && list+=("$s/$n"); done
+    else list+=("$s/LATEST" "$s/$(cat "$d/LATEST")"); fi; done
   tar -czf "$TMP/raw-latest.tar.gz" -C data/raw "${list[@]}"
   rep="docs/reports/build-$v.md"; [ -f "$rep" ] || rep=/dev/null
   { echo "正式庫版本 $v（git $(git rev-parse --short HEAD)）。"; echo; echo "- kb.sqlite.gz：正式庫"; echo "- state.sqlite.gz：建庫與變動紀錄"; echo "- raw-latest.tar.gz：這版用到的原始快照"; echo; cat "$rep"; } > "$TMP/notes.md"
