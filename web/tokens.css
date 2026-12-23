@@ -1,0 +1,21 @@
+/* 契約知識庫 × 契約審閱台 共用設計變數（兩個產品同一套）。只用系統字型，不載入外部字型或 CDN。 */
+:root {
+  --bg: #F7F7F5;
+  --paper: #FFFFFF;
+  --ink: #1A1A1A;
+  --muted: #6B6B6B;
+  --line: #E5E3DE;
+  --accent: #1F3A5F;
+  --accent-weak: #E8EEF5;
+  --danger: #9B2C2C;
+  --warn: #8A5A00;
+  --ok: #2F6B3F;
+
+  --font-ui: "PingFang TC", system-ui, -apple-system, "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --radius: 6px;
+  --radius-lg: 8px;
+  --shadow: 0 1px 2px rgba(26, 26, 26, .04), 0 1px 1px rgba(26, 26, 26, .03);
+  --focus: 0 0 0 2px var(--paper), 0 0 0 4px var(--accent);
+  --topbar-h: 52px;
+}
