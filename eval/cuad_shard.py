@@ -17,6 +17,7 @@ def split(root, n):
 
 
 def merge(root, pred_dir, out, name):
+    root, pred_dir, out = map(os.path.abspath, (root, pred_dir, out))
     sys.path.insert(0, root)
     os.chdir(root)
     import evaluate as ev

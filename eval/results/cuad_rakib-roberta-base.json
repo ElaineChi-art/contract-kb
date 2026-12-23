@@ -1,0 +1,10 @@
+{
+ "name": "merged",
+ "aupr": 0.32134059942598847,
+ "prec_at_80_recall": 0.1582319959222311,
+ "prec_at_90_recall": 0,
+ "model": "Rakib/roberta-base-on-cuad",
+ "questions": 4182,
+ "shards": 17,
+ "evaluator": "TheAtticusProject/cuad evaluate.py"
+}
