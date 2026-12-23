@@ -11,7 +11,7 @@
   site/config.json                     資料庫切片設定（每版一個資料夾，避免瀏覽器快取到舊版切片）
   site/db/<版本指紋>/kb.sqlite.000…   資料庫切片
 """
-import argparse, json, re, shutil, sqlite3, sys, tempfile
+import argparse, hashlib, json, re, shutil, sqlite3, sys, tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -19,6 +19,9 @@ sys.path.insert(0, str(ROOT))
 from pipeline.catalog import VIEWS, SEARCH  # noqa: E402
 
 CHUNK = 32 * 1024 * 1024      # 每個切片 32MB（GitHub 單檔上限 100MB，留餘裕）
+# GitHub Pages 會把 octet-stream 等型別 gzip 壓縮，Range 就讀到壓縮後的位元組（資料庫變亂碼）；
+# image/png 不壓縮（2026-12-23 實測），所以切片檔名加 .png。部署後 workflow 會再驗一次。
+SUFFIX = '.png'
 STATE_TABLES = ('build_run', 'change_event', 'rule_history', 'basis_fingerprint', 'review_log')
 
 
@@ -88,7 +91,12 @@ def main(argv=None):
             args = {p: ('契約' if 'MATCH' in q['sql'] else '') for p in q['params']}
             con.execute('EXPLAIN ' + q['sql'], args)
         con.close()
-        tag = (meta.get('content_digest') or meta.get('kb_version') or 'dev')[:12]
+        # 資料夾名＝網頁資料庫本身的指紋：只要位元組有變（含每週的建庫紀錄），網址就不同，瀏覽器不會混用新舊切片
+        h = hashlib.sha256()
+        with open(db, 'rb') as f:
+            for b in iter(lambda: f.read(1 << 20), b''):
+                h.update(b)
+        tag = h.hexdigest()[:12]
         ddir = out / 'db' / tag
         ddir.mkdir(parents=True)
         size = db.stat().st_size
@@ -98,10 +106,10 @@ def main(argv=None):
                 b = f.read(CHUNK)
                 if not b:
                     break
-                (ddir / f'kb.sqlite.{n:03d}').write_bytes(b)
+                (ddir / f'kb.sqlite.{n:03d}{SUFFIX}').write_bytes(b)
                 n += 1
     cfg = {'serverMode': 'chunked', 'requestChunkSize': page, 'databaseLengthBytes': size,
-           'serverChunkSize': CHUNK, 'urlPrefix': f'db/{tag}/kb.sqlite.', 'suffixLength': 3, 'cacheBust': tag}
+           'serverChunkSize': CHUNK, 'urlPrefix': f'db/{tag}/kb.sqlite.', 'urlSuffix': SUFFIX, 'suffixLength': 3, 'cacheBust': tag}
     (out / 'config.json').write_text(json.dumps(cfg, ensure_ascii=False, indent=1), encoding='utf-8')
     (out / 'catalog.json').write_text(json.dumps(cat, ensure_ascii=False, indent=1), encoding='utf-8')
     (out / '.nojekyll').write_text('')

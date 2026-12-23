@@ -23,6 +23,12 @@ async function boot() {
   document.getElementById('ver').textContent = '版本 ' + cat.version;
   const abs = u => new URL(u, location.href).href;   // 背景執行緒以自己的位置解析相對路徑，所以一律給完整網址
   cfg.urlPrefix = abs(cfg.urlPrefix);
+  // 自我檢查：用 Range 讀第一個切片開頭，必須是原樣的 SQLite 檔頭（網站若壓縮或改寫內容，這裡就會擋下並說明）
+  const probe = await fetch(cfg.urlPrefix + '000' + (cfg.urlSuffix || ''), {headers: {Range: 'bytes=0-15'}});
+  const head = new TextDecoder().decode(new Uint8Array(await probe.arrayBuffer()).slice(0, 15));
+  if (probe.status !== 206 || head !== 'SQLite format 3') {
+    throw new Error(`資料庫檔案讀取方式不正確（HTTP ${probe.status}，檔頭「${head.replace(/[^\x20-\x7e]/g, '?')}」）。請通知維護者。`);
+  }
   WORKER = await createDbWorker([{from: 'inline', config: cfg}], abs('vendor/sqlite.worker.js'), abs('vendor/sql-wasm.wasm'));
   DB = WORKER.db;
   window.addEventListener('hashchange', route);

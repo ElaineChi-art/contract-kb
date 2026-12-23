@@ -130,3 +130,23 @@ jobs:
     steps:
       - id: d
         uses: actions/deploy-pages@v4
+      - name: 部署後驗證（每個切片都要原樣、可 Range 讀取）
+        env:
+          URL: ${{ steps.d.outputs.page_url }}
+        run: |
+          set -euo pipefail
+          sleep 20                                   # 等 CDN 生效
+          cfg=$(curl -fsS "${URL}config.json?t=$(date +%s)")
+          read -r prefix suffix chunk total <<<"$(python3 -c 'import json,sys;c=json.loads(sys.argv[1]);print(c["urlPrefix"],c.get("urlSuffix",""),c["serverChunkSize"],c["databaseLengthBytes"])' "$cfg")"
+          n=$(( (total + chunk - 1) / chunk ))
+          for i in $(seq 0 $((n-1))); do
+            f=$(printf '%s%03d%s' "$prefix" "$i" "$suffix")
+            want=$(( i < n-1 ? chunk : total - chunk*(n-1) ))
+            h=$(curl -sS -D - -o /tmp/part -r 0-15 -H 'Accept-Encoding: gzip, br' "${URL}${f}")
+            echo "$h" | grep -qi '^HTTP/[0-9.]* 206' || { echo "::error::$f 沒有回 206"; exit 1; }
+            ! echo "$h" | grep -qi '^content-encoding:' || { echo "::error::$f 被壓縮了，Range 會讀到錯的位元組"; exit 1; }
+            got=$(echo "$h" | tr -d '\r' | sed -n 's#^[Cc]ontent-[Rr]ange: bytes [0-9]*-[0-9]*/##p')
+            [ "$got" = "$want" ] || { echo "::error::$f 大小 $got，應為 $want"; exit 1; }
+            [ $i -gt 0 ] || [ "$(head -c 15 /tmp/part)" = "SQLite format 3" ] || { echo "::error::檔頭不是 SQLite"; exit 1; }
+          done
+          echo "✓ $n 個切片全部原樣可讀"
