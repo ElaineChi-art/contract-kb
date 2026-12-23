@@ -188,6 +188,8 @@ def new_sources(kb):
     out.append(('文號都含數字', n == 0, n, '0', BLOCK))
     n = _q(kb, "SELECT count(*) FROM ruling WHERE text_clean GLOB '*<[a-zA-Z/]*>*' OR text_clean GLOB '*&[a-z]*;*'")
     out.append(('函釋清理後不殘留 HTML 標籤或實體', n == 0, n, '0', BLOCK))
+    n = _q(kb, "SELECT count(*) FROM source_snapshot WHERE source_id='fsc'")
+    out.append(('金管會最新法令函釋 RSS 有快照（0＝從未抓成功，本版不含）', True, n, '僅提示', WARN))
     n = _q(kb, "SELECT count(*) FROM ruling WHERE text_clean=''")
     out.append(('函釋全文空白（上游沒有全文）', True, n, '僅提示', WARN))
     n = _q(kb, "SELECT count(*) FROM ruling_repeal WHERE target_ruling_id IS NULL")

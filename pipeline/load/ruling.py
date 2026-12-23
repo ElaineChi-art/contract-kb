@@ -40,6 +40,11 @@ def run(kb):
     out['fscbank'] = {'rulings': len(rows), 'upstream_duplicates_skipped': n_dup, 'repealed_upstream_note': sum(r[13] for r in rows),
                       'UpdateDate': upd}
     # ── 金管會 RSS：合併所有快照，同一則（dataserno）取最新快照的內容 ──
+    from pipeline import raw
+    if not raw.latest_id('fsc'):                       # 從未抓成功（例：雲端被對方擋）：照常建庫，關卡提示、報告寫明
+        out['fsc'] = '尚無成功快照，本次不含金管會 RSS'
+        out['clean_hits'] = dict(sorted(hits.items()))
+        return out
     snaps = snapshots_all(kb, 'fsc')
     latest = {}
     for sn in snaps:

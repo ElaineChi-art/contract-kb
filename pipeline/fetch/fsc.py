@@ -15,6 +15,8 @@ DATASET_ID = 10294
 HOME = f'https://data.gov.tw/dataset/{DATASET_ID}'
 FEED = 'https://www.fsc.gov.tw/RSS/Newlaw?serno=201202290008&language=chinese'
 KEEP_ALL_SNAPSHOTS = True
+# 金管會網站對 GitHub Actions 回 403（2026-12-23 實測，本機與其他網路正常）：補上一般 RSS 閱讀器會送的標頭
+HEADERS = {'Accept': 'application/rss+xml, application/xml;q=0.9, text/xml;q=0.8, */*;q=0.5', 'Accept-Language': 'zh-TW,zh;q=0.9,en;q=0.5'}
 API_CALLS = 0
 
 
@@ -36,7 +38,7 @@ def fetch(web, snap, log=print) -> dict:
         urls = [d.get('resourceDownloadUrl') for d in res.get('distribution', [])]
         if FEED not in urls:
             snap.fail('feed.xml', FEED, f'平臺上的下載網址變了：{urls}，請人工確認')
-    r = snap.download(web, 'feed.xml', feed, expect='text', min_bytes=1000)
+    r = snap.download(web, 'feed.xml', feed, expect='text', min_bytes=1000, headers=HEADERS)
     items = []
     if r:
         try:
