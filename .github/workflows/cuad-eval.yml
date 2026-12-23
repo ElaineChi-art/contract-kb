@@ -1,0 +1,76 @@
+# 評分基準：在 CUAD 官方測試集上量條款辨識模型（官方 train.py --do_eval＋evaluate.py）。
+# 102 份測試合約切 17 份同時跑（公開 repo 的 Actions 免費），最後合併算分。手動執行。
+name: CUAD 評分基準
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: 'Hugging Face 模型'
+        default: 'Rakib/roberta-base-on-cuad'
+      tokenizer:
+        description: '分詞器'
+        default: 'roberta-base'
+
+permissions:
+  contents: read
+
+env:
+  CUAD_SHA: main
+  SHARDS: '17'
+
+jobs:
+  predict:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11', cache: pip }
+      - name: 安裝（CPU 版 torch）
+        run: |
+          pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -q "transformers==4.44.2" pandas scikit-learn tensorboardX
+      - name: 取得 CUAD 官方程式與資料
+        run: |
+          git clone -q --depth 1 https://github.com/TheAtticusProject/cuad cuad
+          cd cuad && unzip -q -o data.zip -d data
+          python ../eval/cuad_shard.py split . $SHARDS
+      - name: 預測（第 ${{ matrix.shard }} 份）
+        run: |
+          s=$(printf '%02d' ${{ matrix.shard }})
+          cd cuad && python train.py --output_dir ../pred/$s --model_type roberta \
+            --model_name_or_path "${{ inputs.model }}" --tokenizer_name "${{ inputs.tokenizer }}" \
+            --predict_file ./data/shards/test_$s.json --train_file ./data/train_separate_questions.json --do_eval \
+            --version_2_with_negative --max_seq_length 512 --max_answer_length 512 --doc_stride 256 --n_best_size 20 \
+            --per_gpu_eval_batch_size 16 --threads 4 --overwrite_output_dir --no_cuda
+          ls -la ../pred/$s
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pred-${{ matrix.shard }}
+          path: pred/*/nbest_predictions_.json
+          retention-days: 7
+
+  score:
+    needs: predict
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q pandas scikit-learn
+      - run: |
+          git clone -q --depth 1 https://github.com/TheAtticusProject/cuad cuad
+          cd cuad && unzip -q -o data.zip -d data
+      - uses: actions/download-artifact@v4
+        with: { path: pred, pattern: 'pred-*' }
+      - name: 合併並用官方程式算分
+        run: |
+          python eval/cuad_shard.py merge cuad "$PWD/pred" "$PWD/result.json" "${{ inputs.model }}"
+          { echo '## CUAD 評分基準'; echo '```json'; cat result.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with: { name: result, path: result.json }
