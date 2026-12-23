@@ -11,14 +11,14 @@
   site/config.json                     資料庫切片設定（每版一個資料夾，避免瀏覽器快取到舊版切片）
   site/db/<版本指紋>/kb.sqlite.000…   資料庫切片
 """
-import argparse, hashlib, json, re, shutil, sqlite3, sys, tempfile
+import argparse, hashlib, json, os, re, shutil, sqlite3, sys, tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from pipeline.catalog import VIEWS, SEARCH  # noqa: E402
 
-CHUNK = 32 * 1024 * 1024      # 每個切片 32MB（GitHub 單檔上限 100MB，留餘裕）
+CHUNK = int(os.environ.get('KB_CHUNK_MB', '32')) * 1024 * 1024   # 每個切片 32MB（GitHub 單檔上限 100MB）；測試可用小切片強制跨界
 # GitHub Pages 會把 octet-stream 等型別 gzip 壓縮，Range 就讀到壓縮後的位元組（資料庫變亂碼）；
 # image/png 不壓縮（2026-12-23 實測），所以切片檔名加 .png。部署後 workflow 會再驗一次。
 SUFFIX = '.png'
