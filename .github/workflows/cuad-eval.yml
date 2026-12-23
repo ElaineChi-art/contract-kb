@@ -34,7 +34,7 @@ jobs:
       - name: 安裝（CPU 版 torch）
         run: |
           pip install -q torch --index-url https://download.pytorch.org/whl/cpu
-          pip install -q "transformers==4.44.2" pandas scikit-learn tensorboardX
+          pip install -q "transformers==4.44.2" "numpy<2" pandas scikit-learn tensorboardX
       - name: 取得 CUAD 官方程式與資料
         run: |
           git clone -q --depth 1 https://github.com/TheAtticusProject/cuad cuad
