@@ -142,8 +142,14 @@ jobs:
           for i in $(seq 0 $((n-1))); do
             f=$(printf '%s%03d%s' "$prefix" "$i" "$suffix")
             want=$(( i < n-1 ? chunk : total - chunk*(n-1) ))
-            h=$(curl -sS -D - -o /tmp/part -r 0-15 -H 'Accept-Encoding: gzip, br' "${URL}${f}")
-            echo "$h" | grep -qi '^HTTP/[0-9.]* 206' || { echo "::error::$f 沒有回 206"; exit 1; }
+            ok=0
+            for try in 1 2 3 4 5 6; do
+              h=$(curl -sS -D - -o /tmp/part -r 0-15 -H 'Accept-Encoding: gzip, br' "${URL}${f}")
+              if echo "$h" | grep -qi '^HTTP/[0-9.]* 206'; then ok=1; break; fi
+              echo "等待 CDN 同步 $f（第 $try/6 次）..."
+              sleep 15
+            done
+            [ "$ok" = "1" ] || { echo "::error::$f 沒有回 206"; exit 1; }
             ! echo "$h" | grep -qi '^content-encoding:' || { echo "::error::$f 被壓縮了，Range 會讀到錯的位元組"; exit 1; }
             got=$(echo "$h" | tr -d '\r' | sed -n 's#^[Cc]ontent-[Rr]ange: bytes [0-9]*-[0-9]*/##p')
             [ "$got" = "$want" ] || { echo "::error::$f 大小 $got，應為 $want"; exit 1; }
