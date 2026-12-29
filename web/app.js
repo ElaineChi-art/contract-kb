@@ -24,7 +24,8 @@ async function boot() {
   const abs = u => new URL(u, location.href).href;   // 背景執行緒以自己的位置解析相對路徑，所以一律給完整網址
   cfg.urlPrefix = abs(cfg.urlPrefix);
   // 每次開啟頁面用新的快取鍵：瀏覽器磁碟快取裡跨次造訪的部分內容（Range）曾導致讀錯；CDN 不看查詢字串，所以仍命中 CDN 快取
-  cfg.cacheBust = (cfg.cacheBust || '') + '.' + Date.now().toString(36);
+  // 快取鍵固定為資料庫版本：雲端 CDN 才會命中（每塊約 0.2 秒；每次換鍵會全部落空、每塊約 1.8 秒）。
+  // 瀏覽器端改由背景執行緒的請求標頭 Cache-Control: no-cache 每次向網路確認，避免跨次造訪的部分內容讀錯。
   // 自我檢查：用 Range 讀第一個切片開頭，必須是原樣的 SQLite 檔頭（網站若壓縮或改寫內容，這裡就會擋下並說明）
   const probe = await fetch(cfg.urlPrefix + '000' + (cfg.urlSuffix || ''), {headers: {Range: 'bytes=0-15'}});
   const head = new TextDecoder().decode(new Uint8Array(await probe.arrayBuffer()).slice(0, 15));
